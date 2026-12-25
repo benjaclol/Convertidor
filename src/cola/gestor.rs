@@ -16,7 +16,7 @@ use crate::conversiones::{audio, imagenes, pdf, video};
 use crate::error::ErrorApp;
 use crate::modelos::archivo::{CategoriaArchivo, InfoArchivo};
 use crate::modelos::conversion::{
-    OpcionesAudio, OpcionesConversion, OpcionesImagen, OpcionesPdf, OpcionesVideo,
+    OpcionesAudio, OpcionesConversion, OpcionesImagen, OpcionesPdf, OpcionesVideo, OperacionPdf,
 };
 use crate::servicios::archivos::construir_ruta_salida;
 use crate::servicios::temporales::EspacioTemporal;
@@ -40,6 +40,7 @@ pub enum ComandoCola {
         carpeta_destino: Option<PathBuf>,
         politica: PoliticaSobrescritura,
         opciones_imagen: Option<OpcionesImagen>,
+        opciones_pdf: Option<OpcionesPdf>,
     },
     /// Actualiza el formato de salida de las tareas pendientes compatibles.
     ActualizarFormatoPendientes {
@@ -243,6 +244,7 @@ pub fn iniciar_gestor_cola(
                     carpeta_destino,
                     politica,
                     opciones_imagen,
+                    opciones_pdf,
                 } => {
                     cancelacion_worker.store(false, Ordering::SeqCst);
 
@@ -252,6 +254,102 @@ pub fn iniciar_gestor_cola(
                                 && tarea.archivo.categoria == CategoriaArchivo::Imagen
                             {
                                 tarea.opciones = OpcionesConversion::Imagen(op_img.clone());
+                            }
+                        }
+                    }
+
+                    if let Some(ref op_pdf) = opciones_pdf {
+                        for tarea in &mut tareas {
+                            if tarea.estado == EstadoTarea::Pendiente
+                                && tarea.archivo.categoria == CategoriaArchivo::Pdf
+                            {
+                                tarea.opciones = OpcionesConversion::Pdf(op_pdf.clone());
+                            }
+                        }
+                    }
+
+                    // Caso especial: unir varios PDFs pendientes en un único documento.
+                    if let Some(ref op_pdf) = opciones_pdf {
+                        if op_pdf.operacion == OperacionPdf::Unir {
+                            let indices_pdf: Vec<usize> = tareas
+                                .iter()
+                                .enumerate()
+                                .filter_map(|(i, t)| {
+                                    (t.estado == EstadoTarea::Pendiente
+                                        && t.archivo.categoria == CategoriaArchivo::Pdf)
+                                        .then_some(i)
+                                })
+                                .collect();
+
+                            if indices_pdf.len() >= 2 {
+                                for &i in &indices_pdf {
+                                    tareas[i].estado = EstadoTarea::Procesando;
+                                    tareas[i].progreso = None;
+                                    tareas[i].mensaje_error = None;
+                                }
+                                emitir(
+                                    &tx_eventos,
+                                    &tareas,
+                                    true,
+                                    format!("Uniendo {} documentos PDF...", indices_pdf.len()),
+                                    None,
+                                );
+
+                                let rutas_pdf: Vec<PathBuf> = indices_pdf
+                                    .iter()
+                                    .map(|&i| tareas[i].archivo.ruta.clone())
+                                    .collect();
+                                let carpeta_clon = carpeta_destino.clone();
+                                let inicio_union = Instant::now();
+
+                                let res_union = tokio::task::spawn_blocking(move || {
+                                    let primero = &rutas_pdf[0];
+                                    let ruta_salida = construir_ruta_salida(
+                                        primero,
+                                        carpeta_clon.as_deref(),
+                                        "pdf",
+                                        politica,
+                                    )?;
+                                    pdf::unir_pdfs(&rutas_pdf, &ruta_salida)
+                                })
+                                .await;
+
+                                let dur_ms = inicio_union.elapsed().as_millis() as u64;
+                                match res_union {
+                                    Ok(Ok(res)) => {
+                                        for &i in &indices_pdf {
+                                            tareas[i].estado = EstadoTarea::Completado;
+                                            tareas[i].progreso = Some(1.0);
+                                            tareas[i].ruta_salida = Some(res.ruta_salida.clone());
+                                            tareas[i].tamano_salida_bytes =
+                                                Some(res.tamano_final_bytes);
+                                            tareas[i].duracion_ms = Some(dur_ms);
+                                        }
+                                    }
+                                    Ok(Err(err)) => {
+                                        for &i in &indices_pdf {
+                                            tareas[i].estado = EstadoTarea::Error;
+                                            tareas[i].progreso = Some(0.0);
+                                            tareas[i].mensaje_error = Some(err.to_string());
+                                        }
+                                    }
+                                    Err(join_err) => {
+                                        for &i in &indices_pdf {
+                                            tareas[i].estado = EstadoTarea::Error;
+                                            tareas[i].progreso = Some(0.0);
+                                            tareas[i].mensaje_error = Some(format!(
+                                                "Error interno al unir PDFs: {join_err}"
+                                            ));
+                                        }
+                                    }
+                                }
+                                emitir(
+                                    &tx_eventos,
+                                    &tareas,
+                                    true,
+                                    "Unión de documentos PDF finalizada.".to_string(),
+                                    None,
+                                );
                             }
                         }
                     }

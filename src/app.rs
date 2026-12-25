@@ -14,7 +14,7 @@ use crate::cola::tarea::EstadoTarea;
 use crate::config::ConfiguracionApp;
 use crate::error::{ErrorApp, ResultadoApp};
 use crate::modelos::archivo::{CategoriaArchivo, formatear_tamano};
-use crate::modelos::conversion::OpcionesImagen;
+use crate::modelos::conversion::{OpcionesImagen, OpcionesPdf, OperacionPdf};
 use crate::servicios::archivos::{abrir_en_explorador, listar_archivos_de_carpeta};
 
 slint::include_modules!();
@@ -334,10 +334,50 @@ pub fn ejecutar_aplicacion() -> ResultadoApp<()> {
                 })
             });
 
+            let opciones_pdf = ui_weak.upgrade().and_then(|ui| {
+                let categoria = CategoriaArchivo::desde_indice(ui.get_categoria_activa());
+                if categoria != CategoriaArchivo::Pdf {
+                    return None;
+                }
+                let operacion = match ui.get_operacion_pdf().as_str() {
+                    "Unir archivos PDF" => OperacionPdf::Unir,
+                    "Dividir PDF" => OperacionPdf::Dividir,
+                    "Extraer páginas" => OperacionPdf::ExtraerPaginas,
+                    "Rotar páginas" => OperacionPdf::RotarPaginas,
+                    "Extraer imágenes incrustadas" => OperacionPdf::ExtraerImagenes,
+                    _ => OperacionPdf::RenderizarAImagen,
+                };
+                let rotacion_grados = match ui.get_rotacion_pdf().as_str() {
+                    "180°" => 180,
+                    "270°" => 270,
+                    _ => 90,
+                };
+                let formato_salida = match operacion {
+                    OperacionPdf::RenderizarAImagen => {
+                        let f = ui.get_formato_seleccionado().to_string();
+                        if f.eq_ignore_ascii_case("PDF") {
+                            "PNG".to_string()
+                        } else {
+                            f
+                        }
+                    }
+                    _ => "PDF".to_string(),
+                };
+
+                Some(OpcionesPdf {
+                    operacion,
+                    formato_salida,
+                    rango_paginas: ui.get_rango_paginas_pdf().to_string(),
+                    rotacion_grados,
+                    dpi: 150,
+                })
+            });
+
             cola.enviar(ComandoCola::IniciarProcesamiento {
                 carpeta_destino,
                 politica,
                 opciones_imagen,
+                opciones_pdf,
             });
         });
     }

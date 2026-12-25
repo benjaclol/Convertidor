@@ -33,6 +33,9 @@ export component VentanaPrincipal inherits Window {
     in-out property <string> ancho_imagen: "";
     in-out property <string> alto_imagen: "";
     in-out property <bool> mantener_proporcion: true;
+    in-out property <string> operacion_pdf: "PDF a imágenes";
+    in-out property <string> rango_paginas_pdf: "";
+    in-out property <string> rotacion_pdf: "90°";
     in-out property <string> carpeta_destino_texto: "Misma carpeta del archivo original";
 
     // Callbacks hacia la lógica de Rust
@@ -87,6 +90,9 @@ export component VentanaPrincipal inherits Window {
                 ancho_imagen <=> root.ancho_imagen;
                 alto_imagen <=> root.alto_imagen;
                 mantener_proporcion <=> root.mantener_proporcion;
+                operacion_pdf <=> root.operacion_pdf;
+                rango_paginas_pdf <=> root.rango_paginas_pdf;
+                rotacion_pdf <=> root.rotacion_pdf;
                 carpeta_destino_texto: root.carpeta_destino_texto;
 
                 cambiar_formato(fmt) => { root.cambiar_formato(fmt); }

@@ -74,10 +74,7 @@ pub fn convertir_imagen(
 
     let formato_destino = opciones.formato_salida.trim().to_ascii_uppercase();
     if formato_destino == "PDF" {
-        return Err(ErrorApp::ErrorConversion(
-            "La conversión de imágenes a PDF se habilitará en la Fase 3 (Documentos PDF)."
-                .to_string(),
-        ));
+        return crate::conversiones::pdf::imagenes_a_pdf(&[origen.to_path_buf()], destino);
     }
 
     let image_format = parsear_formato_destino(&formato_destino)?;
