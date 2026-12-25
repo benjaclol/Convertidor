@@ -9,4 +9,7 @@ Los binarios nativos grandes (`*.dll`, `*.exe`) se excluyen del historial de Git
    - Licencia: BSD-3-Clause (ver `LICENSE-PDFIUM.txt`).
    - Uso: renderizado local de páginas PDF a imágenes PNG y JPG.
 
-2. **`ffmpeg.exe`** (Windows x64) — se incorporará en la Fase 4.
+2. **`ffmpeg.exe`** (Windows x64)
+   - Origen: Gyan.dev `ffmpeg-release-essentials` (compilación estable oficial referenciada por ffmpeg.org).
+   - Licencia: GPL v3 (ver `LICENSE-FFMPEG.txt`). Se invoca como proceso externo independiente sin enlace estático.
+   - Uso: conversión, compresión y extracción local de audio y video.

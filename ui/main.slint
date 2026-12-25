@@ -36,6 +36,13 @@ export component VentanaPrincipal inherits Window {
     in-out property <string> operacion_pdf: "PDF a imágenes";
     in-out property <string> rango_paginas_pdf: "";
     in-out property <string> rotacion_pdf: "90°";
+    in-out property <string> bitrate_audio: "192 kbps";
+    in-out property <string> frecuencia_audio: "44100 Hz";
+    in-out property <string> resolucion_video: "Original";
+    in-out property <string> fps_video: "Original";
+    in-out property <int> crf_video: 23;
+    in-out property <bool> conservar_audio: true;
+    in-out property <bool> conservar_subtitulos: true;
     in-out property <string> carpeta_destino_texto: "Misma carpeta del archivo original";
 
     // Callbacks hacia la lógica de Rust
@@ -93,6 +100,13 @@ export component VentanaPrincipal inherits Window {
                 operacion_pdf <=> root.operacion_pdf;
                 rango_paginas_pdf <=> root.rango_paginas_pdf;
                 rotacion_pdf <=> root.rotacion_pdf;
+                bitrate_audio <=> root.bitrate_audio;
+                frecuencia_audio <=> root.frecuencia_audio;
+                resolucion_video <=> root.resolucion_video;
+                fps_video <=> root.fps_video;
+                crf_video <=> root.crf_video;
+                conservar_audio <=> root.conservar_audio;
+                conservar_subtitulos <=> root.conservar_subtitulos;
                 carpeta_destino_texto: root.carpeta_destino_texto;
 
                 cambiar_formato(fmt) => { root.cambiar_formato(fmt); }

@@ -14,7 +14,9 @@ use crate::cola::tarea::EstadoTarea;
 use crate::config::ConfiguracionApp;
 use crate::error::{ErrorApp, ResultadoApp};
 use crate::modelos::archivo::{CategoriaArchivo, formatear_tamano};
-use crate::modelos::conversion::{OpcionesImagen, OpcionesPdf, OperacionPdf};
+use crate::modelos::conversion::{
+    OpcionesAudio, OpcionesImagen, OpcionesPdf, OpcionesVideo, OperacionPdf,
+};
 use crate::servicios::archivos::{abrir_en_explorador, listar_archivos_de_carpeta};
 
 slint::include_modules!();
@@ -286,9 +288,15 @@ pub fn ejecutar_aplicacion() -> ResultadoApp<()> {
         let cola = controlador_cola.clone();
         let cfg_arc = Arc::clone(&configuracion);
         ventana.on_iniciar_conversion(move || {
-            let (carpeta_destino, politica) = cfg_arc
+            let (carpeta_destino, politica, ruta_ffmpeg) = cfg_arc
                 .lock()
-                .map(|c| (c.carpeta_destino.clone(), c.politica_sobrescritura))
+                .map(|c| {
+                    (
+                        c.carpeta_destino.clone(),
+                        c.politica_sobrescritura,
+                        c.ruta_ffmpeg_personalizada.clone(),
+                    )
+                })
                 .unwrap_or_default();
 
             let opciones_imagen = ui_weak.upgrade().and_then(|ui| {
@@ -373,11 +381,61 @@ pub fn ejecutar_aplicacion() -> ResultadoApp<()> {
                 })
             });
 
+            let opciones_audio = ui_weak.upgrade().and_then(|ui| {
+                let categoria = CategoriaArchivo::desde_indice(ui.get_categoria_activa());
+                if categoria != CategoriaArchivo::Audio {
+                    return None;
+                }
+                let bitrate_kbps = match ui.get_bitrate_audio().as_str() {
+                    "128 kbps" => Some(128),
+                    "192 kbps" => Some(192),
+                    "256 kbps" => Some(256),
+                    "320 kbps" => Some(320),
+                    _ => None,
+                };
+                let frecuencia_hz = match ui.get_frecuencia_audio().as_str() {
+                    "44100 Hz" => Some(44100),
+                    "48000 Hz" => Some(48000),
+                    _ => None,
+                };
+                Some(OpcionesAudio {
+                    formato_salida: ui.get_formato_seleccionado().to_string(),
+                    bitrate_kbps,
+                    frecuencia_hz,
+                    canales: None,
+                })
+            });
+
+            let opciones_video = ui_weak.upgrade().and_then(|ui| {
+                let categoria = CategoriaArchivo::desde_indice(ui.get_categoria_activa());
+                if categoria != CategoriaArchivo::Video {
+                    return None;
+                }
+                let res_txt = ui.get_resolucion_video().to_string();
+                let resolucion = if res_txt.eq_ignore_ascii_case("Original") {
+                    None
+                } else {
+                    Some(res_txt)
+                };
+                let fps = ui.get_fps_video().trim().parse::<u32>().ok();
+                Some(OpcionesVideo {
+                    formato_salida: ui.get_formato_seleccionado().to_string(),
+                    resolucion,
+                    fps,
+                    crf: ui.get_crf_video().clamp(16, 35) as u8,
+                    conservar_audio: ui.get_conservar_audio(),
+                    conservar_subtitulos: ui.get_conservar_subtitulos(),
+                })
+            });
+
             cola.enviar(ComandoCola::IniciarProcesamiento {
                 carpeta_destino,
                 politica,
+                ruta_ffmpeg,
                 opciones_imagen,
                 opciones_pdf,
+                opciones_audio,
+                opciones_video,
             });
         });
     }

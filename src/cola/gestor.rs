@@ -39,8 +39,11 @@ pub enum ComandoCola {
     IniciarProcesamiento {
         carpeta_destino: Option<PathBuf>,
         politica: PoliticaSobrescritura,
+        ruta_ffmpeg: Option<PathBuf>,
         opciones_imagen: Option<OpcionesImagen>,
         opciones_pdf: Option<OpcionesPdf>,
+        opciones_audio: Option<OpcionesAudio>,
+        opciones_video: Option<OpcionesVideo>,
     },
     /// Actualiza el formato de salida de las tareas pendientes compatibles.
     ActualizarFormatoPendientes {
@@ -243,8 +246,11 @@ pub fn iniciar_gestor_cola(
                 ComandoCola::IniciarProcesamiento {
                     carpeta_destino,
                     politica,
+                    ruta_ffmpeg,
                     opciones_imagen,
                     opciones_pdf,
+                    opciones_audio,
+                    opciones_video,
                 } => {
                     cancelacion_worker.store(false, Ordering::SeqCst);
 
@@ -264,6 +270,26 @@ pub fn iniciar_gestor_cola(
                                 && tarea.archivo.categoria == CategoriaArchivo::Pdf
                             {
                                 tarea.opciones = OpcionesConversion::Pdf(op_pdf.clone());
+                            }
+                        }
+                    }
+
+                    if let Some(ref op_audio) = opciones_audio {
+                        for tarea in &mut tareas {
+                            if tarea.estado == EstadoTarea::Pendiente
+                                && tarea.archivo.categoria == CategoriaArchivo::Audio
+                            {
+                                tarea.opciones = OpcionesConversion::Audio(op_audio.clone());
+                            }
+                        }
+                    }
+
+                    if let Some(ref op_video) = opciones_video {
+                        for tarea in &mut tareas {
+                            if tarea.estado == EstadoTarea::Pendiente
+                                && tarea.archivo.categoria == CategoriaArchivo::Video
+                            {
+                                tarea.opciones = OpcionesConversion::Video(op_video.clone());
                             }
                         }
                     }
@@ -408,31 +434,136 @@ pub fn iniciar_gestor_cola(
                         );
 
                         let inicio = Instant::now();
-                        let resultado = tokio::task::spawn_blocking(move || {
-                            let _temporal = EspacioTemporal::nuevo("tarea")?;
-                            let ruta_salida = construir_ruta_salida(
-                                &ruta_origen,
-                                carpeta_clon.as_deref(),
-                                &formato_salida,
-                                politica,
-                            )?;
-
-                            match &opciones {
-                                OpcionesConversion::Imagen(op) => {
-                                    imagenes::convertir_imagen(&ruta_origen, &ruta_salida, op)
-                                }
-                                OpcionesConversion::Pdf(op) => {
-                                    pdf::procesar_pdf(&ruta_origen, &ruta_salida, op)
-                                }
-                                OpcionesConversion::Audio(op) => {
-                                    audio::convertir_audio(&ruta_origen, &ruta_salida, op)
-                                }
-                                OpcionesConversion::Video(op) => {
-                                    video::convertir_video(&ruta_origen, &ruta_salida, op)
+                        let resultado = match &opciones {
+                            OpcionesConversion::Imagen(op) => {
+                                let op_clon = op.clone();
+                                tokio::task::spawn_blocking(move || {
+                                    let _temporal = EspacioTemporal::nuevo("tarea")?;
+                                    let ruta_salida = construir_ruta_salida(
+                                        &ruta_origen,
+                                        carpeta_clon.as_deref(),
+                                        &formato_salida,
+                                        politica,
+                                    )?;
+                                    imagenes::convertir_imagen(&ruta_origen, &ruta_salida, &op_clon)
+                                })
+                                .await
+                                .unwrap_or_else(|e| {
+                                    Err(ErrorApp::ErrorConversion(format!(
+                                        "Error interno al ejecutar la tarea: {e}"
+                                    )))
+                                })
+                            }
+                            OpcionesConversion::Pdf(op) => {
+                                let op_clon = op.clone();
+                                tokio::task::spawn_blocking(move || {
+                                    let _temporal = EspacioTemporal::nuevo("tarea")?;
+                                    let ruta_salida = construir_ruta_salida(
+                                        &ruta_origen,
+                                        carpeta_clon.as_deref(),
+                                        &formato_salida,
+                                        politica,
+                                    )?;
+                                    pdf::procesar_pdf(&ruta_origen, &ruta_salida, &op_clon)
+                                })
+                                .await
+                                .unwrap_or_else(|e| {
+                                    Err(ErrorApp::ErrorConversion(format!(
+                                        "Error interno al ejecutar la tarea: {e}"
+                                    )))
+                                })
+                            }
+                            OpcionesConversion::Audio(op) => {
+                                let ruta_salida_res = construir_ruta_salida(
+                                    &ruta_origen,
+                                    carpeta_clon.as_deref(),
+                                    &formato_salida,
+                                    politica,
+                                );
+                                match ruta_salida_res {
+                                    Ok(ruta_salida) => {
+                                        let nombre_actual = tareas[idx].archivo.nombre.clone();
+                                        let tx_prog = tx_eventos.clone();
+                                        let tareas_ref = &mut tareas;
+                                        audio::convertir_audio_async(
+                                            &ruta_origen,
+                                            &ruta_salida,
+                                            op,
+                                            ruta_ffmpeg.as_deref(),
+                                            Arc::clone(&cancelacion_worker),
+                                            |prog| {
+                                                tareas_ref[idx].progreso = prog.porcentaje;
+                                                let detalle_vel = prog
+                                                    .velocidad
+                                                    .as_deref()
+                                                    .map(|v| format!(" ({v})"))
+                                                    .unwrap_or_default();
+                                                let pct_txt = prog
+                                                    .porcentaje
+                                                    .map(|p| format!(" {:.0}%", p * 100.0))
+                                                    .unwrap_or_default();
+                                                emitir(
+                                                    &tx_prog,
+                                                    tareas_ref,
+                                                    true,
+                                                    format!(
+                                                        "Procesando {nombre_actual}{pct_txt}{detalle_vel}"
+                                                    ),
+                                                    None,
+                                                );
+                                            },
+                                        )
+                                        .await
+                                    }
+                                    Err(err) => Err(err),
                                 }
                             }
-                        })
-                        .await;
+                            OpcionesConversion::Video(op) => {
+                                let ruta_salida_res = construir_ruta_salida(
+                                    &ruta_origen,
+                                    carpeta_clon.as_deref(),
+                                    &formato_salida,
+                                    politica,
+                                );
+                                match ruta_salida_res {
+                                    Ok(ruta_salida) => {
+                                        let nombre_actual = tareas[idx].archivo.nombre.clone();
+                                        let tx_prog = tx_eventos.clone();
+                                        let tareas_ref = &mut tareas;
+                                        video::convertir_video_async(
+                                            &ruta_origen,
+                                            &ruta_salida,
+                                            op,
+                                            ruta_ffmpeg.as_deref(),
+                                            Arc::clone(&cancelacion_worker),
+                                            |prog| {
+                                                tareas_ref[idx].progreso = prog.porcentaje;
+                                                let detalle_vel = prog
+                                                    .velocidad
+                                                    .as_deref()
+                                                    .map(|v| format!(" ({v})"))
+                                                    .unwrap_or_default();
+                                                let pct_txt = prog
+                                                    .porcentaje
+                                                    .map(|p| format!(" {:.0}%", p * 100.0))
+                                                    .unwrap_or_default();
+                                                emitir(
+                                                    &tx_prog,
+                                                    tareas_ref,
+                                                    true,
+                                                    format!(
+                                                        "Procesando {nombre_actual}{pct_txt}{detalle_vel}"
+                                                    ),
+                                                    None,
+                                                );
+                                            },
+                                        )
+                                        .await
+                                    }
+                                    Err(err) => Err(err),
+                                }
+                            }
+                        };
 
                         let duracion_ms = inicio.elapsed().as_millis() as u64;
 
@@ -443,30 +574,23 @@ pub fn iniciar_gestor_cola(
                                 Some("Cancelado por el usuario.".to_string());
                         } else {
                             match resultado {
-                                Ok(Ok(res)) => {
+                                Ok(res) => {
                                     tareas[idx].estado = EstadoTarea::Completado;
                                     tareas[idx].progreso = Some(1.0);
                                     tareas[idx].ruta_salida = Some(res.ruta_salida);
                                     tareas[idx].tamano_salida_bytes = Some(res.tamano_final_bytes);
                                     tareas[idx].duracion_ms = Some(duracion_ms);
                                 }
-                                Ok(Err(ErrorApp::Cancelado)) => {
+                                Err(ErrorApp::Cancelado) => {
                                     tareas[idx].estado = EstadoTarea::Cancelado;
                                     tareas[idx].progreso = Some(0.0);
                                     tareas[idx].mensaje_error =
                                         Some("Operación cancelada por el usuario.".to_string());
                                 }
-                                Ok(Err(err)) => {
+                                Err(err) => {
                                     tareas[idx].estado = EstadoTarea::Error;
                                     tareas[idx].progreso = Some(0.0);
                                     tareas[idx].mensaje_error = Some(err.to_string());
-                                }
-                                Err(join_err) => {
-                                    tareas[idx].estado = EstadoTarea::Error;
-                                    tareas[idx].progreso = Some(0.0);
-                                    tareas[idx].mensaje_error = Some(format!(
-                                        "Error interno al ejecutar la tarea: {join_err}"
-                                    ));
                                 }
                             }
                         }
