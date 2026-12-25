@@ -6,13 +6,12 @@
 //! - Lee progreso real estructurado mediante `-progress pipe:1` y diagnósticos desde `stderr`.
 //! - Permite cancelación real terminando el proceso hijo para evitar procesos huérfanos.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
@@ -20,7 +19,10 @@ use tokio::process::Command;
 
 use crate::error::{ErrorApp, ResultadoApp};
 use crate::modelos::conversion::ResultadoConversion;
+use crate::servicios::archivos::mover_temporal_a_destino;
 use crate::servicios::temporales::EspacioTemporal;
+
+static CACHE_CAPACIDADES: OnceLock<Mutex<HashMap<PathBuf, CapacidadesFfmpeg>>> = OnceLock::new();
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -139,8 +141,17 @@ pub async fn verificar_ffmpeg(ruta_ffmpeg: &Path) -> ResultadoApp<String> {
     Ok(primera_linea)
 }
 
-/// Inspecciona los codificadores y formatos realmente compilados en el binario de FFmpeg.
+/// Inspecciona los codificadores y formatos realmente compilados en el binario de FFmpeg,
+/// almacenando el resultado en caché por ruta para evitar consultas repetidas en lotes.
 pub async fn obtener_capacidades_ffmpeg(ruta_ffmpeg: &Path) -> ResultadoApp<CapacidadesFfmpeg> {
+    let clave = ruta_ffmpeg.to_path_buf();
+    let mapa = CACHE_CAPACIDADES.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = mapa.lock() {
+        if let Some(en_cache) = guard.get(&clave) {
+            return Ok(en_cache.clone());
+        }
+    }
+
     let mut capacidades = CapacidadesFfmpeg::default();
 
     let out_enc = crear_comando_ffmpeg(ruta_ffmpeg)
@@ -173,6 +184,10 @@ pub async fn obtener_capacidades_ffmpeg(ruta_ffmpeg: &Path) -> ResultadoApp<Capa
                 capacidades.formatos.insert(nombre.to_string());
             }
         }
+    }
+
+    if let Ok(mut guard) = mapa.lock() {
+        guard.insert(clave, capacidades.clone());
     }
 
     Ok(capacidades)
@@ -378,12 +393,7 @@ where
         ));
     }
 
-    if let Some(padre) = destino.parent() {
-        fs::create_dir_all(padre)?;
-    }
-
-    fs::copy(&ruta_tmp, destino)?;
-    let tamano_final_bytes = fs::metadata(destino)?.len();
+    let tamano_final_bytes = mover_temporal_a_destino(&ruta_tmp, destino)?;
 
     Ok(ResultadoConversion {
         ruta_salida: destino.to_path_buf(),

@@ -30,6 +30,18 @@ use crate::servicios::archivos::{
 };
 use crate::servicios::temporales::EspacioTemporal;
 
+/// Parámetros agrupados para iniciar el procesamiento de la cola (en `Box` para reducir el tamaño del enum).
+#[derive(Debug)]
+pub struct ParametrosInicioCola {
+    pub carpeta_destino: Option<PathBuf>,
+    pub politica: PoliticaSobrescritura,
+    pub ruta_ffmpeg: Option<PathBuf>,
+    pub opciones_imagen: Option<OpcionesImagen>,
+    pub opciones_pdf: Option<OpcionesPdf>,
+    pub opciones_audio: Option<OpcionesAudio>,
+    pub opciones_video: Option<OpcionesVideo>,
+}
+
 /// Comandos enviados desde la interfaz o el ciclo de vida hacia el gestor de la cola.
 #[derive(Debug)]
 pub enum ComandoCola {
@@ -50,15 +62,7 @@ pub enum ComandoCola {
         formato: String,
     },
     /// Inicia el procesamiento secuencial de todas las tareas pendientes.
-    IniciarProcesamiento {
-        carpeta_destino: Option<PathBuf>,
-        politica: PoliticaSobrescritura,
-        ruta_ffmpeg: Option<PathBuf>,
-        opciones_imagen: Option<OpcionesImagen>,
-        opciones_pdf: Option<OpcionesPdf>,
-        opciones_audio: Option<OpcionesAudio>,
-        opciones_video: Option<OpcionesVideo>,
-    },
+    IniciarProcesamiento(Box<ParametrosInicioCola>),
     /// Cancela únicamente la conversión activa y continúa con la siguiente pendiente.
     CancelarActual,
     /// Cancela la conversión activa y detiene el resto de la cola (p. ej. al salir de la app).
@@ -509,15 +513,16 @@ fn manejar_comando_inactivo(
             );
         }
 
-        ComandoCola::IniciarProcesamiento {
-            carpeta_destino,
-            politica,
-            ruta_ffmpeg,
-            opciones_imagen,
-            opciones_pdf,
-            opciones_audio,
-            opciones_video,
-        } => {
+        ComandoCola::IniciarProcesamiento(params) => {
+            let ParametrosInicioCola {
+                carpeta_destino,
+                politica,
+                ruta_ffmpeg,
+                opciones_imagen,
+                opciones_pdf,
+                opciones_audio,
+                opciones_video,
+            } = *params;
             if let Some(op_img) = opciones_imagen {
                 for tarea in tareas.iter_mut() {
                     if tarea.estado == EstadoTarea::Pendiente

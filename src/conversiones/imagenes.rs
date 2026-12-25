@@ -16,6 +16,7 @@ use image::{DynamicImage, GenericImageView, ImageEncoder, ImageFormat, ImageRead
 
 use crate::error::{ErrorApp, ResultadoApp};
 use crate::modelos::conversion::{OpcionesImagen, ResultadoConversion};
+use crate::servicios::archivos::mover_temporal_a_destino;
 use crate::servicios::temporales::EspacioTemporal;
 
 /// Información básica de una imagen leída sin necesidad de procesarla por completo.
@@ -124,13 +125,7 @@ pub fn convertir_imagen(
 
     codificar_imagen(&imagen, &ruta_tmp, image_format, opciones.calidad)?;
 
-    if let Some(padre) = destino.parent() {
-        fs::create_dir_all(padre)?;
-    }
-
-    // Mover o copiar el resultado válido a la ubicación elegida por el usuario.
-    fs::copy(&ruta_tmp, destino)?;
-    let tamano_final_bytes = fs::metadata(destino)?.len();
+    let tamano_final_bytes = mover_temporal_a_destino(&ruta_tmp, destino)?;
 
     Ok(ResultadoConversion {
         ruta_salida: destino.to_path_buf(),

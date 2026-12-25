@@ -19,6 +19,7 @@ use pdfium_render::prelude::{PdfRenderConfig, Pdfium};
 
 use crate::error::{ErrorApp, ResultadoApp};
 use crate::modelos::conversion::{OpcionesPdf, OperacionPdf, ResultadoConversion};
+use crate::servicios::archivos::mover_temporal_a_destino;
 use crate::servicios::temporales::EspacioTemporal;
 
 /// Ejecuta la operación PDF configurada sobre un documento individual.
@@ -558,7 +559,7 @@ pub fn renderizar_pdf_a_imagenes(
             &format!("{nombre_base}_pagina_{num_pagina:03}"),
             ext,
         );
-        fs::copy(&ruta_tmp, &ruta_salida)?;
+        mover_temporal_a_destino(&ruta_tmp, &ruta_salida)?;
         generados.push(ruta_salida);
     }
 
@@ -736,12 +737,7 @@ fn guardar_documento_seguro(
     doc.save(&ruta_tmp)
         .map_err(|err| ErrorApp::ErrorBiblioteca(format!("No se pudo guardar el PDF: {err}")))?;
 
-    if let Some(padre) = destino.parent() {
-        fs::create_dir_all(padre)?;
-    }
-
-    fs::copy(&ruta_tmp, destino)?;
-    let tamano_final_bytes = fs::metadata(destino)?.len();
+    let tamano_final_bytes = mover_temporal_a_destino(&ruta_tmp, destino)?;
 
     Ok(ResultadoConversion {
         ruta_salida: destino.to_path_buf(),

@@ -9,7 +9,7 @@ use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
 use tokio::sync::mpsc;
 
 use convertidor_local::cola::gestor::{
-    ComandoCola, EventoNotificacion, InstantaneaCola, iniciar_gestor_cola,
+    ComandoCola, EventoNotificacion, InstantaneaCola, ParametrosInicioCola, iniciar_gestor_cola,
 };
 use convertidor_local::cola::tarea::EstadoTarea;
 use convertidor_local::config::PoliticaSobrescritura;
@@ -83,19 +83,21 @@ async fn cola_procesa_secuencialmente_continua_tras_error_y_reintenta() {
     });
     let _ = rx.recv().await.unwrap();
 
-    ctrl.enviar(ComandoCola::IniciarProcesamiento {
-        carpeta_destino: Some(salida_dir.clone()),
-        politica: PoliticaSobrescritura::RenombrarAutomaticamente,
-        ruta_ffmpeg: None,
-        opciones_imagen: Some(OpcionesImagen {
-            formato_salida: "JPG".to_string(),
-            calidad: 85,
-            ..Default::default()
-        }),
-        opciones_pdf: None,
-        opciones_audio: None,
-        opciones_video: None,
-    });
+    ctrl.enviar(ComandoCola::IniciarProcesamiento(Box::new(
+        ParametrosInicioCola {
+            carpeta_destino: Some(salida_dir.clone()),
+            politica: PoliticaSobrescritura::RenombrarAutomaticamente,
+            ruta_ffmpeg: None,
+            opciones_imagen: Some(OpcionesImagen {
+                formato_salida: "JPG".to_string(),
+                calidad: 85,
+                ..Default::default()
+            }),
+            opciones_pdf: None,
+            opciones_audio: None,
+            opciones_video: None,
+        },
+    )));
 
     let final1 = esperar_fin_cola(&mut rx).await;
     assert_eq!(final1.tareas.len(), 3);
@@ -113,19 +115,21 @@ async fn cola_procesa_secuencialmente_continua_tras_error_y_reintenta() {
     let tras_reintento = rx.recv().await.unwrap();
     assert_eq!(tras_reintento.tareas[1].estado, EstadoTarea::Pendiente);
 
-    ctrl.enviar(ComandoCola::IniciarProcesamiento {
-        carpeta_destino: Some(salida_dir),
-        politica: PoliticaSobrescritura::RenombrarAutomaticamente,
-        ruta_ffmpeg: None,
-        opciones_imagen: Some(OpcionesImagen {
-            formato_salida: "JPG".to_string(),
-            calidad: 85,
-            ..Default::default()
-        }),
-        opciones_pdf: None,
-        opciones_audio: None,
-        opciones_video: None,
-    });
+    ctrl.enviar(ComandoCola::IniciarProcesamiento(Box::new(
+        ParametrosInicioCola {
+            carpeta_destino: Some(salida_dir),
+            politica: PoliticaSobrescritura::RenombrarAutomaticamente,
+            ruta_ffmpeg: None,
+            opciones_imagen: Some(OpcionesImagen {
+                formato_salida: "JPG".to_string(),
+                calidad: 85,
+                ..Default::default()
+            }),
+            opciones_pdf: None,
+            opciones_audio: None,
+            opciones_video: None,
+        },
+    )));
 
     let final2 = esperar_fin_cola(&mut rx).await;
     assert!(
@@ -190,19 +194,21 @@ async fn cancelacion_real_termina_ffmpeg_y_continua_con_siguiente_trabajo() {
     });
     let _ = rx.recv().await.unwrap();
 
-    ctrl.enviar(ComandoCola::IniciarProcesamiento {
-        carpeta_destino: Some(salida_dir),
-        politica: PoliticaSobrescritura::RenombrarAutomaticamente,
-        ruta_ffmpeg: None,
-        opciones_imagen: Some(OpcionesImagen {
-            formato_salida: "JPG".to_string(),
-            calidad: 85,
-            ..Default::default()
-        }),
-        opciones_pdf: None,
-        opciones_audio: None,
-        opciones_video: None,
-    });
+    ctrl.enviar(ComandoCola::IniciarProcesamiento(Box::new(
+        ParametrosInicioCola {
+            carpeta_destino: Some(salida_dir),
+            politica: PoliticaSobrescritura::RenombrarAutomaticamente,
+            ruta_ffmpeg: None,
+            opciones_imagen: Some(OpcionesImagen {
+                formato_salida: "JPG".to_string(),
+                calidad: 85,
+                ..Default::default()
+            }),
+            opciones_pdf: None,
+            opciones_audio: None,
+            opciones_video: None,
+        },
+    )));
 
     // Esperar a que el video entre en estado Procesando y enviar CancelarActual
     loop {

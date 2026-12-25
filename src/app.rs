@@ -11,7 +11,7 @@ use slint::winit_030::winit::event::WindowEvent;
 use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{CloseRequestResponse, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
-use crate::cola::gestor::{ComandoCola, InstantaneaCola, iniciar_gestor_cola};
+use crate::cola::gestor::{ComandoCola, InstantaneaCola, ParametrosInicioCola, iniciar_gestor_cola};
 use crate::cola::tarea::EstadoTarea;
 use crate::config::{ComportamientoCierre, ConfiguracionApp};
 use crate::error::{ErrorApp, ResultadoApp};
@@ -433,15 +433,17 @@ pub fn ejecutar_aplicacion() -> ResultadoApp<()> {
                 })
             });
 
-            cola.enviar(ComandoCola::IniciarProcesamiento {
-                carpeta_destino,
-                politica,
-                ruta_ffmpeg,
-                opciones_imagen,
-                opciones_pdf,
-                opciones_audio,
-                opciones_video,
-            });
+            cola.enviar(ComandoCola::IniciarProcesamiento(Box::new(
+                ParametrosInicioCola {
+                    carpeta_destino,
+                    politica,
+                    ruta_ffmpeg,
+                    opciones_imagen,
+                    opciones_pdf,
+                    opciones_audio,
+                    opciones_video,
+                },
+            )));
         });
     }
 

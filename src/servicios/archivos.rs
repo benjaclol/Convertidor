@@ -173,3 +173,18 @@ pub fn verificar_espacio_disponible(carpeta: &Path, bytes_requeridos: u64) -> Re
     }
     Ok(libres)
 }
+
+/// Transfiere un archivo temporal validado a su destino final de forma eficiente:
+/// intenta primero un `rename` O(1) (sin duplicar archivos de varios GB cuando origen y destino
+/// comparten volumen) y usa `copy` como respaldo si se encuentran en unidades distintas.
+pub fn mover_temporal_a_destino(origen_tmp: &Path, destino: &Path) -> ResultadoApp<u64> {
+    if let Some(padre) = destino.parent() {
+        std::fs::create_dir_all(padre)?;
+    }
+
+    if std::fs::rename(origen_tmp, destino).is_err() {
+        std::fs::copy(origen_tmp, destino)?;
+    }
+
+    Ok(std::fs::metadata(destino)?.len())
+}
