@@ -1,10 +1,11 @@
-import { Tema, ElementoColaUI } from "tema.slint";
+import { Tema, ElementoColaUI, FilaMiniaturasUI, MiniaturaPaginaUI, TractoPdfUI } from "tema.slint";
 import { Encabezado } from "componentes/encabezado.slint";
 import { ColaArchivos } from "componentes/cola_archivos.slint";
 import { PanelConfiguracion } from "componentes/configuracion.slint";
 import { BarraProgresoCola } from "componentes/progreso.slint";
+import { ModalDividirPdf } from "componentes/modal_dividir_pdf.slint";
 
-export { ElementoColaUI }
+export { ElementoColaUI, FilaMiniaturasUI, MiniaturaPaginaUI, TractoPdfUI }
 
 export component VentanaPrincipal inherits Window {
     title: "Convertidor Local";
@@ -39,6 +40,18 @@ export component VentanaPrincipal inherits Window {
     in-out property <string> operacion_pdf: "PDF a imágenes";
     in-out property <string> rango_paginas_pdf: "";
     in-out property <string> rotacion_pdf: "90°";
+    in-out property <string> resumen_division_pdf: "";
+
+    // Estado del modal de división visual de PDF
+    in-out property <bool> modal_dividir_visible: false;
+    in-out property <string> modal_pdf_nombre: "";
+    in-out property <int> modal_pdf_total_paginas: 0;
+    in-out property <int> modal_pdf_paginas_cargadas: 0;
+    in-out property <[FilaMiniaturasUI]> modal_filas_miniaturas: [];
+    in-out property <[TractoPdfUI]> modal_tractos: [];
+    in-out property <string> modal_resumen_division: "";
+    in-out property <string> modal_aviso: "";
+    in-out property <string> modal_entrada_rapida: "";
     in-out property <string> bitrate_audio: "192 kbps";
     in-out property <string> frecuencia_audio: "44100 Hz";
     in-out property <string> resolucion_video: "Original";
@@ -63,6 +76,20 @@ export component VentanaPrincipal inherits Window {
     callback abrir_carpeta_archivo(string);
     callback iniciar_conversion();
     callback cancelar_conversion();
+
+    // Callbacks del modal de división visual de PDF
+    callback abrir_modal_dividir_pdf();
+    callback modal_clic_miniatura(int, bool);
+    callback modal_cargar_mas_miniaturas();
+    callback modal_agregar_tracto();
+    callback modal_activar_tracto(int);
+    callback modal_cambiar_nombre_tracto(int, string);
+    callback modal_cambiar_rango_tracto(int, string);
+    callback modal_eliminar_tracto(int);
+    callback modal_aplicar_entrada_rapida(string);
+    callback modal_modo_todas_por_pagina();
+    callback modal_guardar_division();
+    callback modal_cerrar_division();
 
     VerticalLayout {
         spacing: 0px;
@@ -107,6 +134,7 @@ export component VentanaPrincipal inherits Window {
                 operacion_pdf <=> root.operacion_pdf;
                 rango_paginas_pdf <=> root.rango_paginas_pdf;
                 rotacion_pdf <=> root.rotacion_pdf;
+                resumen_division_pdf: root.resumen_division_pdf;
                 bitrate_audio <=> root.bitrate_audio;
                 frecuencia_audio <=> root.frecuencia_audio;
                 resolucion_video <=> root.resolucion_video;
@@ -118,6 +146,7 @@ export component VentanaPrincipal inherits Window {
 
                 elegir_carpeta_destino => { root.elegir_carpeta_destino(); }
                 abrir_carpeta_destino => { root.abrir_carpeta_destino(); }
+                abrir_modal_dividir_pdf => { root.abrir_modal_dividir_pdf(); }
             }
         }
 
@@ -133,5 +162,31 @@ export component VentanaPrincipal inherits Window {
             iniciar_conversion => { root.iniciar_conversion(); }
             cancelar_conversion => { root.cancelar_conversion(); }
         }
+    }
+
+    // Modal superpuesto de división visual de PDF con miniaturas
+    if root.modal_dividir_visible : ModalDividirPdf {
+        width: parent.width;
+        height: parent.height;
+        nombre_pdf: root.modal_pdf_nombre;
+        total_paginas: root.modal_pdf_total_paginas;
+        paginas_cargadas: root.modal_pdf_paginas_cargadas;
+        filas_miniaturas: root.modal_filas_miniaturas;
+        tractos: root.modal_tractos;
+        resumen_division: root.modal_resumen_division;
+        aviso_modal: root.modal_aviso;
+        entrada_rapida_rangos <=> root.modal_entrada_rapida;
+
+        clic_miniatura(num, con_shift) => { root.modal_clic_miniatura(num, con_shift); }
+        cargar_mas_miniaturas => { root.modal_cargar_mas_miniaturas(); }
+        agregar_tracto => { root.modal_agregar_tracto(); }
+        activar_tracto(idx) => { root.modal_activar_tracto(idx); }
+        cambiar_nombre_tracto(idx, nom) => { root.modal_cambiar_nombre_tracto(idx, nom); }
+        cambiar_rango_tracto(idx, rng) => { root.modal_cambiar_rango_tracto(idx, rng); }
+        eliminar_tracto(idx) => { root.modal_eliminar_tracto(idx); }
+        aplicar_entrada_rapida(txt) => { root.modal_aplicar_entrada_rapida(txt); }
+        seleccionar_modo_todas_por_pagina => { root.modal_modo_todas_por_pagina(); }
+        guardar_configuracion => { root.modal_guardar_division(); }
+        cerrar_modal => { root.modal_cerrar_division(); }
     }
 }

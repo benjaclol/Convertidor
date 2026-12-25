@@ -2,26 +2,33 @@
 //! el gestor secuencial de la cola y la integración nativa con Windows.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use slint::winit_030::winit::event::WindowEvent;
 use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{
-    CloseRequestResponse, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel,
+    CloseRequestResponse, ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer,
+    SharedString, Timer, TimerMode, VecModel,
 };
 
 use crate::cola::gestor::{ComandoCola, InstantaneaCola, ParametrosInicioCola, iniciar_gestor_cola};
 use crate::cola::tarea::{EstadoTarea, TareaConversion};
 use crate::config::{ComportamientoCierre, ConfiguracionApp};
+use crate::conversiones::pdf::{
+    contar_paginas_pdf, parsear_rango_paginas, renderizar_miniatura_pagina,
+};
 use crate::error::{ErrorApp, ResultadoApp};
 use crate::modelos::archivo::{
     CategoriaArchivo, es_formato_audio, es_formato_video, formatear_tamano,
 };
 use crate::modelos::conversion::{
-    OpcionesAudio, OpcionesImagen, OpcionesPdf, OpcionesVideo, OperacionPdf,
+    OpcionesAudio, OpcionesConversion, OpcionesImagen, OpcionesPdf, OpcionesVideo, OperacionPdf,
+    TractoPdf, compactar_paginas_a_texto, resumen_tractos_pdf,
 };
 use crate::servicios::archivos::{abrir_en_explorador, listar_archivos_de_carpeta};
 use crate::servicios::notificaciones::notificar_evento;
@@ -30,12 +37,46 @@ use crate::windows::bandeja::{AccionBandeja, BandejaSistema};
 
 slint::include_modules!();
 
+const TAMANO_LOTE_MINIATURAS: u32 = 16;
+const COLUMNAS_MINIATURAS: usize = 4;
+
 #[derive(Default)]
 struct EstadoVista {
     ultima_instantanea: Option<InstantaneaCola>,
     /// 0 = Todos, 1 = Imágenes, 2 = PDF, 3 = Audio, 4 = Video
     filtro_categoria: i32,
     tarea_seleccionada_id: Option<u64>,
+}
+
+struct TractoBorrador {
+    nombre_archivo: String,
+    nombre_personalizado: bool,
+    rango_texto: String,
+    paginas: Vec<u32>,
+}
+
+#[derive(Default)]
+struct EstadoModalPdf {
+    abierto: bool,
+    tarea_id: u64,
+    ruta_pdf: PathBuf,
+    nombre_base: String,
+    total_paginas: u32,
+    paginas_solicitadas: u32,
+    miniaturas: HashMap<u32, Image>,
+    tractos: Vec<TractoBorrador>,
+    tracto_activo: usize,
+    ultima_pagina_clic: Option<u32>,
+    cancelar_render: Arc<AtomicBool>,
+    aviso: String,
+}
+
+struct MiniaturaLista {
+    tarea_id: u64,
+    pagina: u32,
+    rgba: Vec<u8>,
+    ancho: u32,
+    alto: u32,
 }
 
 /// Ejecuta la aplicación gráfica nativa de Convertidor Local.
@@ -53,6 +94,8 @@ pub fn ejecutar_aplicacion() -> ResultadoApp<()> {
     let configuracion = Arc::new(Mutex::new(ConfiguracionApp::cargar()));
     let (controlador_cola, mut rx_eventos) = iniciar_gestor_cola(runtime.handle());
     let estado_vista = Rc::new(RefCell::new(EstadoVista::default()));
+    let estado_modal = Rc::new(RefCell::new(EstadoModalPdf::default()));
+    let (tx_miniaturas, mut rx_miniaturas) = tokio::sync::mpsc::unbounded_channel::<MiniaturaLista>();
 
     let ventana = VentanaPrincipal::new()
         .map_err(|err| ErrorApp::ErrorInterfaz(format!("No se pudo crear la ventana: {err}")))?;
@@ -382,6 +425,7 @@ pub fn ejecutar_aplicacion() -> ResultadoApp<()> {
                 rango_paginas: ui.get_rango_paginas_pdf().to_string(),
                 rotacion_grados,
                 dpi: 150,
+                tractos: Vec::new(),
             });
 
             let bitrate_kbps = match ui.get_bitrate_audio().as_str() {
@@ -442,6 +486,492 @@ pub fn ejecutar_aplicacion() -> ResultadoApp<()> {
         });
     }
 
+    // --- Modal visual de división de PDF por tractos con carga diferida de miniaturas ---
+    {
+        let ui_weak = ventana.as_weak();
+        let vista = Rc::clone(&estado_vista);
+        let modal = Rc::clone(&estado_modal);
+        let tx_min = tx_miniaturas.clone();
+        let handle = runtime.handle().clone();
+
+        ventana.on_abrir_modal_dividir_pdf(move || {
+            let tarea_pdf = {
+                let v = vista.borrow();
+                v.ultima_instantanea.as_ref().and_then(|inst| {
+                    v.tarea_seleccionada_id
+                        .and_then(|id| inst.tareas.iter().find(|t| t.id == id))
+                        .or_else(|| {
+                            inst.tareas
+                                .iter()
+                                .find(|t| t.archivo.categoria == CategoriaArchivo::Pdf)
+                        })
+                        .filter(|t| t.archivo.categoria == CategoriaArchivo::Pdf)
+                        .cloned()
+                })
+            };
+
+            let Some(tarea) = tarea_pdf else {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_aviso_alerta(SharedString::from(
+                        "Agrega y selecciona un archivo PDF en la cola para elegir sus páginas y tractos.",
+                    ));
+                }
+                return;
+            };
+
+            let total_paginas = match contar_paginas_pdf(&tarea.archivo.ruta) {
+                Ok(n) if n > 0 => n,
+                Ok(_) => {
+                    if let Some(ui) = ui_weak.upgrade() {
+                        ui.set_aviso_alerta(SharedString::from(
+                            "El documento PDF no contiene páginas.",
+                        ));
+                    }
+                    return;
+                }
+                Err(err) => {
+                    if let Some(ui) = ui_weak.upgrade() {
+                        ui.set_aviso_alerta(SharedString::from(err.to_string()));
+                    }
+                    return;
+                }
+            };
+
+            let nombre_base = tarea
+                .archivo
+                .ruta
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("documento")
+                .to_string();
+
+            let tractos_iniciales: Vec<TractoBorrador> = match &tarea.opciones {
+                OpcionesConversion::Pdf(op) if !op.tractos.is_empty() => op
+                    .tractos
+                    .iter()
+                    .enumerate()
+                    .map(|(i, t)| {
+                        let rango = t.resumen_rango();
+                        let nombre = if t.nombre_salida.trim().is_empty() {
+                            nombre_tracto_sugerido(&nombre_base, i + 1, &rango)
+                        } else {
+                            t.nombre_salida.clone()
+                        };
+                        TractoBorrador {
+                            nombre_archivo: nombre,
+                            nombre_personalizado: !t.nombre_salida.trim().is_empty(),
+                            rango_texto: rango,
+                            paginas: t.paginas.clone(),
+                        }
+                    })
+                    .collect(),
+                _ => vec![TractoBorrador {
+                    nombre_archivo: format!("{nombre_base}_parte1.pdf"),
+                    nombre_personalizado: false,
+                    rango_texto: String::new(),
+                    paginas: Vec::new(),
+                }],
+            };
+
+            let lote_inicial = total_paginas.min(TAMANO_LOTE_MINIATURAS);
+            let cancelar_nuevo = Arc::new(AtomicBool::new(false));
+            {
+                let mut m = modal.borrow_mut();
+                m.cancelar_render.store(true, Ordering::SeqCst);
+                m.miniaturas.clear();
+                m.abierto = true;
+                m.tarea_id = tarea.id;
+                m.ruta_pdf = tarea.archivo.ruta.clone();
+                m.nombre_base = nombre_base;
+                m.total_paginas = total_paginas;
+                m.paginas_solicitadas = lote_inicial;
+                m.tractos = tractos_iniciales;
+                m.tracto_activo = 0;
+                m.ultima_pagina_clic = None;
+                m.cancelar_render = Arc::clone(&cancelar_nuevo);
+                m.aviso.clear();
+            }
+
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_modal_pdf_nombre(SharedString::from(tarea.archivo.nombre.as_str()));
+                ui.set_modal_entrada_rapida(SharedString::from(""));
+                ui.set_modal_dividir_visible(true);
+                refrescar_modal_pdf_ui(&ui, &modal.borrow());
+            }
+
+            lanzar_lote_miniaturas(
+                &handle,
+                tarea.id,
+                tarea.archivo.ruta,
+                1,
+                lote_inicial,
+                cancelar_nuevo,
+                tx_min.clone(),
+            );
+        });
+    }
+
+    {
+        let ui_weak = ventana.as_weak();
+        let modal = Rc::clone(&estado_modal);
+        let tx_min = tx_miniaturas.clone();
+        let handle = runtime.handle().clone();
+
+        ventana.on_modal_cargar_mas_miniaturas(move || {
+            let datos = {
+                let mut m = modal.borrow_mut();
+                if !m.abierto || m.paginas_solicitadas >= m.total_paginas {
+                    None
+                } else {
+                    let desde = m.paginas_solicitadas + 1;
+                    let hasta = (m.paginas_solicitadas + TAMANO_LOTE_MINIATURAS).min(m.total_paginas);
+                    m.paginas_solicitadas = hasta;
+                    Some((
+                        m.tarea_id,
+                        m.ruta_pdf.clone(),
+                        desde,
+                        hasta,
+                        Arc::clone(&m.cancelar_render),
+                    ))
+                }
+            };
+
+            if let Some((tarea_id, ruta, desde, hasta, cancelar)) = datos {
+                if let Some(ui) = ui_weak.upgrade() {
+                    refrescar_modal_pdf_ui(&ui, &modal.borrow());
+                }
+                lanzar_lote_miniaturas(&handle, tarea_id, ruta, desde, hasta, cancelar, tx_min.clone());
+            }
+        });
+    }
+
+    {
+        let ui_weak = ventana.as_weak();
+        let modal = Rc::clone(&estado_modal);
+        ventana.on_modal_clic_miniatura(move |num_pagina, con_shift| {
+            if num_pagina <= 0 {
+                return;
+            }
+            let pag = num_pagina as u32;
+            {
+                let mut m = modal.borrow_mut();
+                if !m.abierto || pag > m.total_paginas {
+                    return;
+                }
+                if m.tractos.is_empty() {
+                    let base = m.nombre_base.clone();
+                    m.tractos.push(TractoBorrador {
+                        nombre_archivo: format!("{base}_parte1.pdf"),
+                        nombre_personalizado: false,
+                        rango_texto: String::new(),
+                        paginas: Vec::new(),
+                    });
+                    m.tracto_activo = 0;
+                }
+                let activo = m.tracto_activo.min(m.tractos.len() - 1);
+                let paginas_a_asignar: Vec<u32> = if con_shift {
+                    if let Some(anterior) = m.ultima_pagina_clic {
+                        let (ini, fin) = if anterior <= pag {
+                            (anterior, pag)
+                        } else {
+                            (pag, anterior)
+                        };
+                        (ini..=fin).collect()
+                    } else {
+                        vec![pag]
+                    }
+                } else {
+                    vec![pag]
+                };
+
+                if !con_shift && m.tractos[activo].paginas.contains(&pag) {
+                    // Clic simple sobre una página ya asignada al tracto activo la desmarca.
+                    m.tractos[activo].paginas.retain(|&p| p != pag);
+                } else {
+                    // Quitar esas páginas de otros tractos para que la asignación sea clara.
+                    for (idx, tr) in m.tractos.iter_mut().enumerate() {
+                        if idx != activo {
+                            tr.paginas.retain(|p| !paginas_a_asignar.contains(p));
+                        }
+                    }
+                    for &p in &paginas_a_asignar {
+                        if !m.tractos[activo].paginas.contains(&p) {
+                            m.tractos[activo].paginas.push(p);
+                        }
+                    }
+                }
+
+                let base = m.nombre_base.clone();
+                for (idx, tr) in m.tractos.iter_mut().enumerate() {
+                    tr.paginas.sort_unstable();
+                    tr.paginas.dedup();
+                    tr.rango_texto = compactar_paginas_a_texto(&tr.paginas);
+                    if !tr.nombre_personalizado {
+                        tr.nombre_archivo = nombre_tracto_sugerido(&base, idx + 1, &tr.rango_texto);
+                    }
+                }
+                m.ultima_pagina_clic = Some(pag);
+                m.aviso.clear();
+            }
+
+            if let Some(ui) = ui_weak.upgrade() {
+                refrescar_modal_pdf_ui(&ui, &modal.borrow());
+            }
+        });
+    }
+
+    {
+        let ui_weak = ventana.as_weak();
+        let modal = Rc::clone(&estado_modal);
+        ventana.on_modal_agregar_tracto(move || {
+            {
+                let mut m = modal.borrow_mut();
+                let nuevo_idx = m.tractos.len();
+                let nombre = format!("{}_parte{}.pdf", m.nombre_base, nuevo_idx + 1);
+                m.tractos.push(TractoBorrador {
+                    nombre_archivo: nombre,
+                    nombre_personalizado: false,
+                    rango_texto: String::new(),
+                    paginas: Vec::new(),
+                });
+                m.tracto_activo = nuevo_idx;
+                m.ultima_pagina_clic = None;
+                m.aviso.clear();
+            }
+            if let Some(ui) = ui_weak.upgrade() {
+                refrescar_modal_pdf_ui(&ui, &modal.borrow());
+            }
+        });
+    }
+
+    {
+        let ui_weak = ventana.as_weak();
+        let modal = Rc::clone(&estado_modal);
+        ventana.on_modal_activar_tracto(move |idx| {
+            {
+                let mut m = modal.borrow_mut();
+                if idx >= 0 && (idx as usize) < m.tractos.len() {
+                    m.tracto_activo = idx as usize;
+                    m.ultima_pagina_clic = None;
+                }
+            }
+            if let Some(ui) = ui_weak.upgrade() {
+                refrescar_modal_pdf_ui(&ui, &modal.borrow());
+            }
+        });
+    }
+
+    {
+        let modal = Rc::clone(&estado_modal);
+        ventana.on_modal_cambiar_nombre_tracto(move |idx, nombre| {
+            let mut m = modal.borrow_mut();
+            if idx >= 0 && (idx as usize) < m.tractos.len() {
+                let tr = &mut m.tractos[idx as usize];
+                tr.nombre_archivo = nombre.to_string();
+                tr.nombre_personalizado = !tr.nombre_archivo.trim().is_empty();
+            }
+        });
+    }
+
+    {
+        let ui_weak = ventana.as_weak();
+        let modal = Rc::clone(&estado_modal);
+        ventana.on_modal_cambiar_rango_tracto(move |idx, texto| {
+            {
+                let mut m = modal.borrow_mut();
+                if idx < 0 || (idx as usize) >= m.tractos.len() {
+                    return;
+                }
+                let pos = idx as usize;
+                let total = m.total_paginas;
+                let base = m.nombre_base.clone();
+                let limpio = texto.trim().to_string();
+
+                if limpio.is_empty() {
+                    m.tractos[pos].rango_texto.clear();
+                    m.tractos[pos].paginas.clear();
+                    if !m.tractos[pos].nombre_personalizado {
+                        m.tractos[pos].nombre_archivo = nombre_tracto_sugerido(&base, pos + 1, "");
+                    }
+                    m.aviso.clear();
+                } else {
+                    match parsear_rango_paginas(&limpio, total) {
+                        Ok(mut pags) => {
+                            pags.sort_unstable();
+                            pags.dedup();
+                            for (otro_idx, tr) in m.tractos.iter_mut().enumerate() {
+                                if otro_idx != pos {
+                                    tr.paginas.retain(|p| !pags.contains(p));
+                                    tr.rango_texto = compactar_paginas_a_texto(&tr.paginas);
+                                }
+                            }
+                            m.tractos[pos].paginas = pags;
+                            m.tractos[pos].rango_texto = limpio;
+                            let compacto = compactar_paginas_a_texto(&m.tractos[pos].paginas);
+                            if !m.tractos[pos].nombre_personalizado {
+                                m.tractos[pos].nombre_archivo =
+                                    nombre_tracto_sugerido(&base, pos + 1, &compacto);
+                            }
+                            m.aviso.clear();
+                        }
+                        Err(err) => {
+                            m.tractos[pos].rango_texto = limpio;
+                            m.aviso = err.to_string();
+                        }
+                    }
+                }
+            }
+            if let Some(ui) = ui_weak.upgrade() {
+                refrescar_modal_pdf_ui(&ui, &modal.borrow());
+            }
+        });
+    }
+
+    {
+        let ui_weak = ventana.as_weak();
+        let modal = Rc::clone(&estado_modal);
+        ventana.on_modal_eliminar_tracto(move |idx| {
+            {
+                let mut m = modal.borrow_mut();
+                if idx >= 0 && (idx as usize) < m.tractos.len() {
+                    m.tractos.remove(idx as usize);
+                    if m.tractos.is_empty() {
+                        let base = m.nombre_base.clone();
+                        m.tractos.push(TractoBorrador {
+                            nombre_archivo: format!("{base}_parte1.pdf"),
+                            nombre_personalizado: false,
+                            rango_texto: String::new(),
+                            paginas: Vec::new(),
+                        });
+                    }
+                    m.tracto_activo = m.tracto_activo.min(m.tractos.len() - 1);
+                }
+            }
+            if let Some(ui) = ui_weak.upgrade() {
+                refrescar_modal_pdf_ui(&ui, &modal.borrow());
+            }
+        });
+    }
+
+    {
+        let ui_weak = ventana.as_weak();
+        let modal = Rc::clone(&estado_modal);
+        ventana.on_modal_aplicar_entrada_rapida(move |entrada| {
+            {
+                let mut m = modal.borrow_mut();
+                let total = m.total_paginas;
+                let base = m.nombre_base.clone();
+                let segmentos: Vec<&str> = entrada
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .collect();
+
+                if segmentos.is_empty() {
+                    m.aviso = "Escribe uno o más rangos separados por coma (ej. 1-5, 6-15, 16)."
+                        .to_string();
+                } else {
+                    let mut nuevos = Vec::with_capacity(segmentos.len());
+                    let mut error_msg: Option<String> = None;
+
+                    for (i, seg) in segmentos.iter().enumerate() {
+                        match parsear_rango_paginas(seg, total) {
+                            Ok(mut pags) => {
+                                pags.sort_unstable();
+                                pags.dedup();
+                                let rango = compactar_paginas_a_texto(&pags);
+                                nuevos.push(TractoBorrador {
+                                    nombre_archivo: nombre_tracto_sugerido(&base, i + 1, &rango),
+                                    nombre_personalizado: false,
+                                    rango_texto: rango,
+                                    paginas: pags,
+                                });
+                            }
+                            Err(err) => {
+                                error_msg = Some(err.to_string());
+                                break;
+                            }
+                        }
+                    }
+
+                    if let Some(err) = error_msg {
+                        m.aviso = err;
+                    } else {
+                        m.tractos = nuevos;
+                        m.tracto_activo = 0;
+                        m.ultima_pagina_clic = None;
+                        m.aviso.clear();
+                    }
+                }
+            }
+            if let Some(ui) = ui_weak.upgrade() {
+                refrescar_modal_pdf_ui(&ui, &modal.borrow());
+            }
+        });
+    }
+
+    {
+        let ui_weak = ventana.as_weak();
+        let modal = Rc::clone(&estado_modal);
+        let cola = controlador_cola.clone();
+        ventana.on_modal_modo_todas_por_pagina(move || {
+            let tarea_id = {
+                let mut m = modal.borrow_mut();
+                let id = m.tarea_id;
+                liberar_recursos_modal(&mut m);
+                id
+            };
+            if let Some(ui) = ui_weak.upgrade() {
+                cerrar_modal_ui(&ui);
+            }
+            cola.enviar(ComandoCola::ActualizarTractosPdf {
+                id: tarea_id,
+                tractos: Vec::new(),
+            });
+        });
+    }
+
+    {
+        let ui_weak = ventana.as_weak();
+        let modal = Rc::clone(&estado_modal);
+        let cola = controlador_cola.clone();
+        ventana.on_modal_guardar_division(move || {
+            let (tarea_id, tractos_finales) = {
+                let mut m = modal.borrow_mut();
+                let id = m.tarea_id;
+                let tractos: Vec<TractoPdf> = m
+                    .tractos
+                    .iter()
+                    .filter(|t| !t.paginas.is_empty())
+                    .map(|t| TractoPdf {
+                        nombre_salida: t.nombre_archivo.clone(),
+                        paginas: t.paginas.clone(),
+                    })
+                    .collect();
+                liberar_recursos_modal(&mut m);
+                (id, tractos)
+            };
+            if let Some(ui) = ui_weak.upgrade() {
+                cerrar_modal_ui(&ui);
+            }
+            cola.enviar(ComandoCola::ActualizarTractosPdf {
+                id: tarea_id,
+                tractos: tractos_finales,
+            });
+        });
+    }
+
+    {
+        let ui_weak = ventana.as_weak();
+        let modal = Rc::clone(&estado_modal);
+        ventana.on_modal_cerrar_division(move || {
+            liberar_recursos_modal(&mut modal.borrow_mut());
+            if let Some(ui) = ui_weak.upgrade() {
+                cerrar_modal_ui(&ui);
+            }
+        });
+    }
+
     // Receptor de eventos de la cola que actualiza la UI y dispara notificaciones relevantes.
     {
         let ui_weak = ventana.as_weak();
@@ -467,6 +997,7 @@ pub fn ejecutar_aplicacion() -> ResultadoApp<()> {
             }
         });
 
+        let modal_timer = Rc::clone(&estado_modal);
         let temporizador_ui = Timer::default();
         temporizador_ui.start(TimerMode::Repeated, Duration::from_millis(50), move || {
             let mut ultima = None;
@@ -487,6 +1018,23 @@ pub fn ejecutar_aplicacion() -> ResultadoApp<()> {
                 }
                 if let Some(ui) = ui_weak.upgrade() {
                     refrescar_vista_ui(&ui, &vista.borrow());
+                }
+            }
+
+            // Recibir miniaturas renderizadas en segundo plano para el modal abierto (lazy rendering).
+            let mut nuevas_miniaturas = false;
+            while let Ok(min) = rx_miniaturas.try_recv() {
+                let mut m = modal_timer.borrow_mut();
+                if m.abierto && m.tarea_id == min.tarea_id {
+                    let buffer =
+                        SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&min.rgba, min.ancho, min.alto);
+                    m.miniaturas.insert(min.pagina, Image::from_rgba8(buffer));
+                    nuevas_miniaturas = true;
+                }
+            }
+            if nuevas_miniaturas {
+                if let Some(ui) = ui_weak.upgrade() {
+                    refrescar_modal_pdf_ui(&ui, &modal_timer.borrow());
                 }
             }
         });
@@ -733,6 +1281,13 @@ fn refrescar_vista_ui(ventana: &VentanaPrincipal, vista: &EstadoVista) {
             .map(|f| SharedString::from(*f))
             .collect();
 
+        let resumen_division = match &tarea.opciones {
+            OpcionesConversion::Pdf(op) if !op.tractos.is_empty() => {
+                resumen_tractos_pdf(&op.tractos)
+            }
+            _ => String::new(),
+        };
+
         elementos_ui.push(ElementoColaUI {
             id: tarea.id as i32,
             nombre: SharedString::from(tarea.archivo.nombre.as_str()),
@@ -758,6 +1313,7 @@ fn refrescar_vista_ui(ventana: &VentanaPrincipal, vista: &EstadoVista) {
             resumen_salida: SharedString::from(resumen_salida),
             cambio_tamano_texto: SharedString::from(cambio_tamano_texto),
             cambio_tamano_reduccion,
+            resumen_division: SharedString::from(resumen_division),
         });
     }
 
@@ -766,8 +1322,15 @@ fn refrescar_vista_ui(ventana: &VentanaPrincipal, vista: &EstadoVista) {
         if let Some(tarea_sel) = instantanea.tareas.iter().find(|t| t.id == sel_id) {
             let tipo_panel = calcular_tipo_panel_dinamico(tarea_sel);
             let destino = tarea_sel.opciones.formato_salida();
+            let resumen_div_sel = match &tarea_sel.opciones {
+                OpcionesConversion::Pdf(op) if !op.tractos.is_empty() => {
+                    resumen_tractos_pdf(&op.tractos)
+                }
+                _ => String::new(),
+            };
             ventana.set_tipo_panel_activo(tipo_panel);
             ventana.set_formato_activo(SharedString::from(destino));
+            ventana.set_resumen_division_pdf(SharedString::from(resumen_div_sel));
             ventana.set_contexto_panel(SharedString::from(format!(
                 "{} → {}",
                 tarea_sel.archivo.nombre, destino
@@ -776,6 +1339,7 @@ fn refrescar_vista_ui(ventana: &VentanaPrincipal, vista: &EstadoVista) {
     } else {
         ventana.set_tipo_panel_activo(0);
         ventana.set_formato_activo(SharedString::from("PNG"));
+        ventana.set_resumen_division_pdf(SharedString::from(""));
         ventana.set_contexto_panel(SharedString::from("Configuración predeterminada"));
     }
 
@@ -799,4 +1363,132 @@ fn refrescar_vista_ui(ventana: &VentanaPrincipal, vista: &EstadoVista) {
     ventana.set_total_completados(completados);
     ventana.set_total_errores(errores);
     ventana.set_progreso_global(progreso_global);
+}
+
+fn nombre_tracto_sugerido(nombre_base: &str, indice_1: usize, rango: &str) -> String {
+    let limpio = rango.replace(", ", "_").replace(' ', "");
+    if limpio.is_empty() {
+        format!("{nombre_base}_parte{indice_1}.pdf")
+    } else {
+        format!("{nombre_base}_pags_{limpio}.pdf")
+    }
+}
+
+fn lanzar_lote_miniaturas(
+    handle: &tokio::runtime::Handle,
+    tarea_id: u64,
+    ruta: PathBuf,
+    desde: u32,
+    hasta: u32,
+    cancelar: Arc<AtomicBool>,
+    tx: tokio::sync::mpsc::UnboundedSender<MiniaturaLista>,
+) {
+    handle.spawn_blocking(move || {
+        for pag in desde..=hasta {
+            if cancelar.load(Ordering::SeqCst) {
+                break;
+            }
+            if let Ok((rgba, ancho, alto)) = renderizar_miniatura_pagina(&ruta, pag, 140) {
+                if cancelar.load(Ordering::SeqCst) {
+                    break;
+                }
+                let _ = tx.send(MiniaturaLista {
+                    tarea_id,
+                    pagina: pag,
+                    rgba,
+                    ancho,
+                    alto,
+                });
+            }
+        }
+    });
+}
+
+fn liberar_recursos_modal(modal: &mut EstadoModalPdf) {
+    modal.cancelar_render.store(true, Ordering::SeqCst);
+    modal.abierto = false;
+    modal.miniaturas.clear();
+    modal.miniaturas.shrink_to_fit();
+    modal.tractos.clear();
+    modal.aviso.clear();
+}
+
+fn cerrar_modal_ui(ventana: &VentanaPrincipal) {
+    ventana.set_modal_dividir_visible(false);
+    ventana.set_modal_filas_miniaturas(ModelRc::from(Rc::new(VecModel::default())));
+    ventana.set_modal_tractos(ModelRc::from(Rc::new(VecModel::default())));
+    ventana.set_modal_aviso(SharedString::from(""));
+}
+
+fn refrescar_modal_pdf_ui(ventana: &VentanaPrincipal, modal: &EstadoModalPdf) {
+    // Mapa rápido página -> índice de tracto asignado
+    let mut asignacion: HashMap<u32, usize> = HashMap::new();
+    for (idx, tr) in modal.tractos.iter().enumerate() {
+        for &p in &tr.paginas {
+            asignacion.insert(p, idx);
+        }
+    }
+
+    let mut filas: Vec<FilaMiniaturasUI> = Vec::new();
+    let mut fila_actual: Vec<MiniaturaPaginaUI> = Vec::with_capacity(COLUMNAS_MINIATURAS);
+
+    for pag in 1..=modal.paginas_solicitadas {
+        let (cargada, imagen) = match modal.miniaturas.get(&pag) {
+            Some(img) => (true, img.clone()),
+            None => (false, Image::default()),
+        };
+        let (tracto_indice, etiqueta_tracto) = match asignacion.get(&pag) {
+            Some(&idx) => (idx as i32, format!("T{}", idx + 1)),
+            None => (-1, String::new()),
+        };
+
+        fila_actual.push(MiniaturaPaginaUI {
+            numero: pag as i32,
+            cargada,
+            imagen,
+            tracto_indice,
+            etiqueta_tracto: SharedString::from(etiqueta_tracto),
+        });
+
+        if fila_actual.len() == COLUMNAS_MINIATURAS {
+            filas.push(FilaMiniaturasUI {
+                paginas: ModelRc::from(Rc::new(VecModel::from(std::mem::take(&mut fila_actual)))),
+            });
+        }
+    }
+    if !fila_actual.is_empty() {
+        filas.push(FilaMiniaturasUI {
+            paginas: ModelRc::from(Rc::new(VecModel::from(fila_actual))),
+        });
+    }
+
+    let tractos_ui: Vec<TractoPdfUI> = modal
+        .tractos
+        .iter()
+        .enumerate()
+        .map(|(idx, tr)| TractoPdfUI {
+            indice: idx as i32,
+            titulo: SharedString::from(format!("Tracto {}", idx + 1)),
+            nombre_archivo: SharedString::from(tr.nombre_archivo.as_str()),
+            rango_texto: SharedString::from(tr.rango_texto.as_str()),
+            total_paginas: tr.paginas.len() as i32,
+            activo: idx == modal.tracto_activo,
+        })
+        .collect();
+
+    let tractos_resumen: Vec<TractoPdf> = modal
+        .tractos
+        .iter()
+        .map(|t| TractoPdf {
+            nombre_salida: t.nombre_archivo.clone(),
+            paginas: t.paginas.clone(),
+        })
+        .collect();
+
+    ventana.set_modal_pdf_total_paginas(modal.total_paginas as i32);
+    ventana.set_modal_pdf_paginas_cargadas(modal.miniaturas.len() as i32);
+    ventana.set_modal_filas_miniaturas(ModelRc::from(Rc::new(VecModel::from(filas))));
+    ventana.set_modal_tractos(ModelRc::from(Rc::new(VecModel::from(tractos_ui))));
+    ventana.set_modal_resumen_division(SharedString::from(resumen_tractos_pdf(&tractos_resumen)));
+    ventana.set_modal_aviso(SharedString::from(modal.aviso.as_str()));
 }

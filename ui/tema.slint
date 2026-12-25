@@ -58,4 +58,26 @@ export struct ElementoColaUI {
     resumen_salida: string,
     cambio_tamano_texto: string,
     cambio_tamano_reduccion: bool,
+    resumen_division: string,
+}
+
+export struct MiniaturaPaginaUI {
+    numero: int,
+    cargada: bool,
+    imagen: image,
+    tracto_indice: int,
+    etiqueta_tracto: string,
+}
+
+export struct FilaMiniaturasUI {
+    paginas: [MiniaturaPaginaUI],
+}
+
+export struct TractoPdfUI {
+    indice: int,
+    titulo: string,
+    nombre_archivo: string,
+    rango_texto: string,
+    total_paginas: int,
+    activo: bool,
 }

@@ -1,0 +1,626 @@
+import { ScrollView, LineEdit } from "std-widgets.slint";
+import { Tema, FilaMiniaturasUI, MiniaturaPaginaUI, TractoPdfUI } from "../tema.slint";
+
+component TarjetaMiniatura inherits Rectangle {
+    in property <MiniaturaPaginaUI> pag;
+    callback pulsada(int);
+
+    property <color> color_tracto:
+        pag.tracto_indice < 0 ? Tema.borde :
+        mod(pag.tracto_indice, 6) == 0 ? #3b82f6 :
+        mod(pag.tracto_indice, 6) == 1 ? #22c55e :
+        mod(pag.tracto_indice, 6) == 2 ? #f59e0b :
+        mod(pag.tracto_indice, 6) == 3 ? #a855f7 :
+        mod(pag.tracto_indice, 6) == 4 ? #06b6d4 : #ec4899;
+
+    width: 126px;
+    height: 174px;
+    border-radius: Tema.radio_medio;
+    background: pag.tracto_indice >= 0 ? Tema.superficie_hover : Tema.superficie_elevada;
+    border-width: pag.tracto_indice >= 0 ? 2.5px : 1px;
+    border-color: area.has-hover ? Tema.acento : root.color_tracto;
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.pulsada(root.pag.numero); }
+    }
+
+    VerticalLayout {
+        padding: 6px;
+        spacing: 5px;
+
+        // Vista previa de página
+        Rectangle {
+            vertical-stretch: 1;
+            border-radius: 4px;
+            background: #ffffff;
+            clip: true;
+
+            if root.pag.cargada : Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.pag.imagen;
+                image-fit: contain;
+            }
+
+            if !root.pag.cargada : Rectangle {
+                width: parent.width;
+                height: parent.height;
+                background: Tema.superficie;
+
+                Text {
+                    text: "Cargando...";
+                    color: Tema.texto_tenue;
+                    font-size: 10px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            // Insignia de color del tracto asignado
+            if root.pag.tracto_indice >= 0 : Rectangle {
+                x: parent.width - self.width - 4px;
+                y: 4px;
+                width: 30px;
+                height: 18px;
+                border-radius: 9px;
+                background: root.color_tracto;
+
+                Text {
+                    text: root.pag.etiqueta_tracto;
+                    color: #ffffff;
+                    font-size: 10px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // Pie: número de página
+        Text {
+            text: "Pág. " + root.pag.numero;
+            color: root.pag.tracto_indice >= 0 ? Tema.texto_primario : Tema.texto_secundario;
+            font-size: 11px;
+            font-weight: root.pag.tracto_indice >= 0 ? 700 : 500;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+component FilaTracto inherits Rectangle {
+    in property <TractoPdfUI> tracto;
+    callback activar(int);
+    callback cambiar_nombre(int, string);
+    callback cambiar_rango(int, string);
+    callback eliminar(int);
+
+    property <color> color_tracto:
+        mod(tracto.indice, 6) == 0 ? #3b82f6 :
+        mod(tracto.indice, 6) == 1 ? #22c55e :
+        mod(tracto.indice, 6) == 2 ? #f59e0b :
+        mod(tracto.indice, 6) == 3 ? #a855f7 :
+        mod(tracto.indice, 6) == 4 ? #06b6d4 : #ec4899;
+
+    border-radius: Tema.radio_medio;
+    background: tracto.activo ? Tema.superficie_hover : Tema.superficie_elevada;
+    border-width: tracto.activo ? 2px : 1px;
+    border-color: tracto.activo ? root.color_tracto : Tema.borde;
+
+    TouchArea {
+        clicked => { root.activar(root.tracto.indice); }
+    }
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+
+        HorizontalLayout {
+            alignment: space-between;
+            spacing: 8px;
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                Rectangle {
+                    width: 12px;
+                    height: 12px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 6px;
+                    background: root.color_tracto;
+                }
+
+                Text {
+                    text: root.tracto.titulo + " (" + root.tracto.total_paginas + " pág.)";
+                    color: Tema.texto_primario;
+                    font-size: 12px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+            }
+
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: Tema.radio_pequeno;
+                background: area_del.has-hover ? Tema.peligro_suave : transparent;
+
+                area_del := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.eliminar(root.tracto.indice); }
+                }
+
+                Path {
+                    width: 13px;
+                    height: 13px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    stroke: area_del.has-hover ? Tema.peligro : Tema.texto_secundario;
+                    stroke-width: 2px;
+                    fill: transparent;
+                    commands: "M 3 6 H 21 M 8 6 V 4 C 8 3 9 2 10 2 H 14 C 15 2 16 3 16 4 V 6 M 19 6 L 18 20 C 18 21 17 22 16 22 H 8 C 7 22 6 21 6 20 L 5 6 M 10 11 V 17 M 14 11 V 17";
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 4px;
+            Text {
+                text: "Nombre de salida (.pdf)";
+                color: Tema.texto_tenue;
+                font-size: 10px;
+            }
+            LineEdit {
+                text: root.tracto.nombre_archivo;
+                placeholder-text: "nombre_pags_1-5.pdf";
+                edited(val) => { root.cambiar_nombre(root.tracto.indice, val); }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 4px;
+            Text {
+                text: "Páginas / rangos (ej. 1-5 o 1, 3, 7)";
+                color: Tema.texto_tenue;
+                font-size: 10px;
+            }
+            LineEdit {
+                text: root.tracto.rango_texto;
+                placeholder-text: "Haz clic en miniaturas o escribe 1-5";
+                accepted(val) => { root.cambiar_rango(root.tracto.indice, val); }
+                edited(val) => { root.cambiar_rango(root.tracto.indice, val); }
+            }
+        }
+    }
+}
+
+export component ModalDividirPdf inherits Rectangle {
+    in property <string> nombre_pdf: "";
+    in property <int> total_paginas: 0;
+    in property <int> paginas_cargadas: 0;
+    in property <[FilaMiniaturasUI]> filas_miniaturas: [];
+    in property <[TractoPdfUI]> tractos: [];
+    in property <string> resumen_division: "";
+    in property <string> aviso_modal: "";
+    in-out property <string> entrada_rapida_rangos: "";
+    in-out property <bool> modo_rango_activo: false;
+
+    property <bool> shift_teclado: false;
+
+    callback clic_miniatura(int, bool);
+    callback cargar_mas_miniaturas();
+    callback agregar_tracto();
+    callback activar_tracto(int);
+    callback cambiar_nombre_tracto(int, string);
+    callback cambiar_rango_tracto(int, string);
+    callback eliminar_tracto(int);
+    callback aplicar_entrada_rapida(string);
+    callback seleccionar_modo_todas_por_pagina();
+    callback guardar_configuracion();
+    callback cerrar_modal();
+
+    background: #000000b3;
+
+    // Capturar clics de fondo para no interactuar con la ventana detrás
+    TouchArea {}
+
+    FocusScope {
+        width: parent.width;
+        height: parent.height;
+
+        key-pressed(ev) => {
+            if (ev.modifiers.shift) {
+                root.shift_teclado = true;
+            }
+            accept
+        }
+        key-released(ev) => {
+            if (!ev.modifiers.shift) {
+                root.shift_teclado = false;
+            }
+            accept
+        }
+
+        // Contenedor principal del modal
+        Rectangle {
+            width: min(parent.width - 48px, 1040px);
+            height: min(parent.height - 48px, 660px);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: Tema.radio_grande;
+            background: Tema.fondo_principal;
+            border-width: 1px;
+            border-color: Tema.borde;
+
+            VerticalLayout {
+                padding: 18px;
+                spacing: 14px;
+
+                // Cabecera del modal
+                HorizontalLayout {
+                    alignment: space-between;
+                    spacing: 12px;
+
+                    VerticalLayout {
+                        spacing: 2px;
+                        Text {
+                            text: "Dividir PDF — Páginas y tractos de salida";
+                            color: Tema.texto_primario;
+                            font-size: 16px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: root.nombre_pdf + " · " + root.total_paginas + " página(s) · Clic para asignar, Shift + clic para rango consecutivo";
+                            color: Tema.texto_secundario;
+                            font-size: 11px;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        Rectangle {
+                            height: 32px;
+                            border-radius: Tema.radio_medio;
+                            background: area_todas.has-hover ? Tema.superficie_hover : Tema.superficie_elevada;
+                            border-width: 1px;
+                            border-color: Tema.borde;
+
+                            area_todas := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.seleccionar_modo_todas_por_pagina(); }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                Text {
+                                    text: "Separar todas (1 archivo por página)";
+                                    color: Tema.texto_primario;
+                                    font-size: 12px;
+                                    font-weight: 500;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            width: 32px;
+                            height: 32px;
+                            border-radius: Tema.radio_medio;
+                            background: area_cerrar.has-hover ? Tema.peligro_suave : Tema.superficie_elevada;
+                            border-width: 1px;
+                            border-color: Tema.borde;
+
+                            area_cerrar := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.cerrar_modal(); }
+                            }
+
+                            Text {
+                                text: "×";
+                                color: area_cerrar.has-hover ? Tema.peligro : Tema.texto_primario;
+                                font-size: 18px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+
+                if root.aviso_modal != "" : Rectangle {
+                    border-radius: Tema.radio_pequeno;
+                    background: Tema.advertencia_suave;
+                    border-width: 1px;
+                    border-color: Tema.advertencia;
+
+                    HorizontalLayout {
+                        padding: 8px;
+                        Text {
+                            text: root.aviso_modal;
+                            color: Tema.advertencia;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                // Cuerpo: Cuadrícula de miniaturas (izquierda) + Lista de tractos (derecha)
+                HorizontalLayout {
+                    vertical-stretch: 1;
+                    spacing: 14px;
+
+                    // Izquierda: Miniaturas con carga diferida
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: Tema.radio_medio;
+                        background: Tema.superficie;
+                        border-width: 1px;
+                        border-color: Tema.borde;
+
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 10px;
+
+                            HorizontalLayout {
+                                alignment: space-between;
+
+                                Text {
+                                    text: "Vista previa (" + root.paginas_cargadas + " de " + root.total_paginas + " miniaturas cargadas)";
+                                    color: Tema.texto_secundario;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                }
+
+                                Rectangle {
+                                    height: 26px;
+                                    border-radius: Tema.radio_pequeno;
+                                    background: root.modo_rango_activo ? Tema.acento_suave : Tema.superficie_elevada;
+                                    border-width: 1px;
+                                    border-color: root.modo_rango_activo ? Tema.acento : Tema.borde;
+
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.modo_rango_activo = !root.modo_rango_activo; }
+                                    }
+
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        Text {
+                                            text: root.modo_rango_activo ? "Modo rango: ACTIVO" : "Modo rango (Shift)";
+                                            color: root.modo_rango_activo ? Tema.acento : Tema.texto_secundario;
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+
+                            ScrollView {
+                                vertical-stretch: 1;
+
+                                VerticalLayout {
+                                    spacing: 10px;
+                                    alignment: start;
+
+                                    for fila in root.filas_miniaturas : HorizontalLayout {
+                                        spacing: 10px;
+                                        alignment: start;
+
+                                        for pag in fila.paginas : TarjetaMiniatura {
+                                            pag: pag;
+                                            pulsada(num) => {
+                                                root.clic_miniatura(num, root.shift_teclado || root.modo_rango_activo);
+                                            }
+                                        }
+                                    }
+
+                                    if root.paginas_cargadas < root.total_paginas : Rectangle {
+                                        height: 36px;
+                                        border-radius: Tema.radio_medio;
+                                        background: area_mas.has-hover ? Tema.superficie_hover : Tema.superficie_elevada;
+                                        border-width: 1px;
+                                        border-color: Tema.borde;
+
+                                        area_mas := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.cargar_mas_miniaturas(); }
+                                        }
+
+                                        Text {
+                                            text: "Cargar más páginas (" + root.paginas_cargadas + " / " + root.total_paginas + ")";
+                                            color: Tema.acento;
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Derecha: Archivos de salida (Tractos) + Entrada rápida
+                    Rectangle {
+                        width: 330px;
+                        border-radius: Tema.radio_medio;
+                        background: Tema.superficie;
+                        border-width: 1px;
+                        border-color: Tema.borde;
+
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 10px;
+
+                            HorizontalLayout {
+                                alignment: space-between;
+
+                                Text {
+                                    text: "Archivos de salida (" + root.tractos.length + ")";
+                                    color: Tema.texto_primario;
+                                    font-size: 13px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                }
+
+                                Rectangle {
+                                    height: 28px;
+                                    border-radius: Tema.radio_pequeno;
+                                    background: area_add.has-hover ? Tema.acento_hover : Tema.acento;
+
+                                    area_add := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.agregar_tracto(); }
+                                    }
+
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        Text {
+                                            text: "+ Nuevo tracto";
+                                            color: #ffffff;
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Entrada rápida multi-tracto (ej. 1-5, 6-15, 16)
+                            VerticalLayout {
+                                spacing: 4px;
+                                Text {
+                                    text: "Entrada rápida de tractos (ej. 1-5, 6-15, 16)";
+                                    color: Tema.texto_tenue;
+                                    font-size: 10px;
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    LineEdit {
+                                        horizontal-stretch: 1;
+                                        placeholder-text: "1-5, 6-15, 16";
+                                        text <=> root.entrada_rapida_rangos;
+                                        accepted(val) => { root.aplicar_entrada_rapida(val); }
+                                    }
+                                    Rectangle {
+                                        width: 64px;
+                                        height: 30px;
+                                        border-radius: Tema.radio_pequeno;
+                                        background: area_ap.has-hover ? Tema.superficie_hover : Tema.superficie_elevada;
+                                        border-width: 1px;
+                                        border-color: Tema.borde;
+
+                                        area_ap := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.aplicar_entrada_rapida(root.entrada_rapida_rangos); }
+                                        }
+
+                                        Text {
+                                            text: "Aplicar";
+                                            color: Tema.texto_primario;
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Lista desplazable de tractos
+                            ScrollView {
+                                vertical-stretch: 1;
+
+                                VerticalLayout {
+                                    spacing: 8px;
+                                    alignment: start;
+
+                                    for t in root.tractos : FilaTracto {
+                                        tracto: t;
+                                        activar(idx) => { root.activar_tracto(idx); }
+                                        cambiar_nombre(idx, nom) => { root.cambiar_nombre_tracto(idx, nom); }
+                                        cambiar_rango(idx, rng) => { root.cambiar_rango_tracto(idx, rng); }
+                                        eliminar(idx) => { root.eliminar_tracto(idx); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Pie del modal
+                HorizontalLayout {
+                    alignment: space-between;
+                    spacing: 12px;
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.resumen_division != ""
+                            ? root.resumen_division
+                            : "Selecciona páginas en las miniaturas o usa «Separar todas (1 archivo por página)».";
+                        color: Tema.texto_secundario;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+
+                        Rectangle {
+                            width: 104px;
+                            height: 36px;
+                            border-radius: Tema.radio_medio;
+                            background: area_cancel.has-hover ? Tema.superficie_hover : Tema.superficie_elevada;
+                            border-width: 1px;
+                            border-color: Tema.borde;
+
+                            area_cancel := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.cerrar_modal(); }
+                            }
+
+                            Text {
+                                text: "Cancelar";
+                                color: Tema.texto_primario;
+                                font-size: 12px;
+                                font-weight: 500;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        Rectangle {
+                            width: 164px;
+                            height: 36px;
+                            border-radius: Tema.radio_medio;
+                            background: area_ok.has-hover ? Tema.acento_hover : Tema.acento;
+
+                            area_ok := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.guardar_configuracion(); }
+                            }
+
+                            Text {
+                                text: "Guardar configuración";
+                                color: #ffffff;
+                                font-size: 12px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -7,9 +7,11 @@ use image::{DynamicImage, GenericImageView, ImageFormat, Rgb, RgbImage};
 use lopdf::Document;
 
 use convertidor_local::conversiones::pdf::{
-    dividir_pdf, extraer_imagenes_incrustadas, extraer_paginas, imagenes_a_pdf,
-    parsear_rango_paginas, renderizar_pdf_a_imagenes, rotar_paginas, unir_pdfs,
+    contar_paginas_pdf, dividir_pdf, dividir_pdf_por_tractos, extraer_imagenes_incrustadas,
+    extraer_paginas, imagenes_a_pdf, parsear_rango_paginas, renderizar_miniatura_pagina,
+    renderizar_pdf_a_imagenes, rotar_paginas, unir_pdfs,
 };
+use convertidor_local::modelos::conversion::{TractoPdf, resumen_tractos_pdf};
 use convertidor_local::servicios::temporales::EspacioTemporal;
 
 fn crear_imagen_solida(ruta: &Path, ancho: u32, alto: u32, color: [u8; 3]) {
@@ -173,4 +175,71 @@ fn renderiza_pdf_a_png_y_jpg_y_extrae_imagenes_incrustadas() {
         let dec = image::open(ruta).expect("imagen extraída debe ser válida");
         assert_eq!(dec.dimensions(), (180, 120));
     }
+}
+
+#[test]
+fn divide_pdf_por_tractos_personalizados_y_renderiza_miniaturas_en_memoria() {
+    let tmp = EspacioTemporal::nuevo("pdf_tractos").expect("temporal");
+    let mut imagenes = Vec::new();
+    for i in 0..6u8 {
+        let ruta = tmp.ruta_archivo(&format!("hoja_{}.png", i + 1));
+        crear_imagen_solida(&ruta, 120, 160, [30 + i * 35, 100, 220 - i * 25]);
+        imagenes.push(ruta);
+    }
+
+    let pdf_origen = tmp.ruta_archivo("manual_completo.pdf");
+    imagenes_a_pdf(&imagenes, &pdf_origen).expect("genera PDF de 6 páginas");
+    let bytes_originales = fs::read(&pdf_origen).unwrap();
+
+    // 1. Conteo rápido y renderizado de miniatura en memoria (baja resolución, cero disco)
+    assert_eq!(contar_paginas_pdf(&pdf_origen).expect("cuenta páginas"), 6);
+    let (rgba, w, h) = renderizar_miniatura_pagina(&pdf_origen, 3, 140)
+        .expect("renderiza miniatura en memoria");
+    assert!(w <= 140 && w > 0 && h > 0);
+    assert_eq!(rgba.len(), (w * h * 4) as usize);
+
+    // 2. Dividir en 3 tractos personalizados: [1-2], [3-5], [6]
+    let tractos = vec![
+        TractoPdf {
+            nombre_salida: "introduccion.pdf".to_string(),
+            paginas: vec![1, 2],
+        },
+        TractoPdf {
+            nombre_salida: String::new(),
+            paginas: vec![3, 4, 5],
+        },
+        TractoPdf {
+            nombre_salida: "anexo_final".to_string(),
+            paginas: vec![6],
+        },
+    ];
+    assert_eq!(
+        resumen_tractos_pdf(&tractos),
+        "3 archivos de salida: [1-2], [3-5], [6]"
+    );
+
+    let dir_salida = tmp.ruta_archivo("tractos_salida");
+    let generados =
+        dividir_pdf_por_tractos(&pdf_origen, &dir_salida, &tractos).expect("divide por tractos");
+
+    assert_eq!(generados.len(), 3);
+    assert!(generados[0].ends_with("introduccion.pdf"));
+    assert!(
+        generados[1]
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap()
+            .contains("pags_3-5.pdf")
+    );
+    assert!(generados[2].ends_with("anexo_final.pdf"));
+
+    assert_eq!(Document::load(&generados[0]).unwrap().get_pages().len(), 2);
+    assert_eq!(Document::load(&generados[1]).unwrap().get_pages().len(), 3);
+    assert_eq!(Document::load(&generados[2]).unwrap().get_pages().len(), 1);
+
+    assert_eq!(
+        fs::read(&pdf_origen).unwrap(),
+        bytes_originales,
+        "el PDF original nunca debe modificarse"
+    );
 }

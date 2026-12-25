@@ -1,8 +1,8 @@
-//! Motor completo de manipulación y renderizado de documentos PDF.
+//! Motor completo de manipulaciÃƒÂ³n y renderizado de documentos PDF.
 //!
-//! - Manipulación estructural (unir, dividir, extraer/rotar páginas, imágenes a PDF,
-//!   extraer imágenes incrustadas): `lopdf`.
-//! - Renderizado de PDF a imágenes (PNG/JPG): `pdfium-render` + `pdfium.dll`.
+//! - ManipulaciÃƒÂ³n estructural (unir, dividir, extraer/rotar pÃƒÂ¡ginas, imÃƒÂ¡genes a PDF,
+//!   extraer imÃƒÂ¡genes incrustadas): `lopdf`.
+//! - Renderizado de PDF a imÃƒÂ¡genes (PNG/JPG): `pdfium-render` + `pdfium.dll`.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
@@ -18,11 +18,11 @@ use lopdf::{Document, Object, ObjectId, Stream, dictionary};
 use pdfium_render::prelude::{PdfRenderConfig, Pdfium};
 
 use crate::error::{ErrorApp, ResultadoApp};
-use crate::modelos::conversion::{OpcionesPdf, OperacionPdf, ResultadoConversion};
+use crate::modelos::conversion::{OpcionesPdf, OperacionPdf, ResultadoConversion, TractoPdf};
 use crate::servicios::archivos::mover_temporal_a_destino;
 use crate::servicios::temporales::EspacioTemporal;
 
-/// Ejecuta la operación PDF configurada sobre un documento individual.
+/// Ejecuta la operaciÃƒÂ³n PDF configurada sobre un documento individual.
 pub fn procesar_pdf(
     origen: &Path,
     destino: &Path,
@@ -48,7 +48,11 @@ pub fn procesar_pdf(
             resumir_lote_generado(&generados, inicio)
         }
         OperacionPdf::Dividir => {
-            let generados = dividir_pdf(origen, carpeta_destino)?;
+            let generados = if opciones.tractos.is_empty() {
+                dividir_pdf(origen, carpeta_destino)?
+            } else {
+                dividir_pdf_por_tractos(origen, carpeta_destino, &opciones.tractos)?
+            };
             resumir_lote_generado(&generados, inicio)
         }
         OperacionPdf::ExtraerPaginas => {
@@ -67,12 +71,12 @@ pub fn procesar_pdf(
     }
 }
 
-/// Parsea una expresión de páginas e intervalos (p. ej. `"1, 3-5, 8"`).
-/// Si la cadena está vacía o es `"todas"`, devuelve todas las páginas `1..=total_paginas`.
+/// Parsea una expresiÃƒÂ³n de pÃƒÂ¡ginas e intervalos (p. ej. `"1, 3-5, 8"`).
+/// Si la cadena estÃƒÂ¡ vacÃƒÂ­a o es `"todas"`, devuelve todas las pÃƒÂ¡ginas `1..=total_paginas`.
 pub fn parsear_rango_paginas(rango: &str, total_paginas: u32) -> ResultadoApp<Vec<u32>> {
     if total_paginas == 0 {
         return Err(ErrorApp::ArchivoDanado(
-            "El documento PDF no contiene páginas.".to_string(),
+            "El documento PDF no contiene pÃƒÂ¡ginas.".to_string(),
         ));
     }
 
@@ -92,15 +96,15 @@ pub fn parsear_rango_paginas(rango: &str, total_paginas: u32) -> ResultadoApp<Ve
 
         if let Some((ini_str, fin_str)) = parte.split_once('-') {
             let ini: u32 = ini_str.trim().parse().map_err(|_| {
-                ErrorApp::ErrorConversion(format!("Intervalo de páginas inválido: '{parte}'"))
+                ErrorApp::ErrorConversion(format!("Intervalo de pÃƒÂ¡ginas invÃƒÂ¡lido: '{parte}'"))
             })?;
             let fin: u32 = fin_str.trim().parse().map_err(|_| {
-                ErrorApp::ErrorConversion(format!("Intervalo de páginas inválido: '{parte}'"))
+                ErrorApp::ErrorConversion(format!("Intervalo de pÃƒÂ¡ginas invÃƒÂ¡lido: '{parte}'"))
             })?;
 
             if ini == 0 || fin == 0 || ini > fin || fin > total_paginas {
                 return Err(ErrorApp::ErrorConversion(format!(
-                    "El intervalo '{parte}' está fuera del rango válido (1..={total_paginas})."
+                    "El intervalo '{parte}' estÃƒÂ¡ fuera del rango vÃƒÂ¡lido (1..={total_paginas})."
                 )));
             }
 
@@ -111,11 +115,11 @@ pub fn parsear_rango_paginas(rango: &str, total_paginas: u32) -> ResultadoApp<Ve
             }
         } else {
             let pagina: u32 = parte.parse().map_err(|_| {
-                ErrorApp::ErrorConversion(format!("Número de página inválido: '{parte}'"))
+                ErrorApp::ErrorConversion(format!("NÃƒÂºmero de pÃƒÂ¡gina invÃƒÂ¡lido: '{parte}'"))
             })?;
             if pagina == 0 || pagina > total_paginas {
                 return Err(ErrorApp::ErrorConversion(format!(
-                    "La página {pagina} está fuera del rango válido (1..={total_paginas})."
+                    "La pÃƒÂ¡gina {pagina} estÃƒÂ¡ fuera del rango vÃƒÂ¡lido (1..={total_paginas})."
                 )));
             }
             if vistas.insert(pagina) {
@@ -126,14 +130,14 @@ pub fn parsear_rango_paginas(rango: &str, total_paginas: u32) -> ResultadoApp<Ve
 
     if seleccionadas.is_empty() {
         return Err(ErrorApp::ErrorConversion(
-            "No se especificó ninguna página válida.".to_string(),
+            "No se especificÃƒÂ³ ninguna pÃƒÂ¡gina vÃƒÂ¡lida.".to_string(),
         ));
     }
 
     Ok(seleccionadas)
 }
 
-/// Convierte una o varias imágenes en un documento PDF (una página por imagen).
+/// Convierte una o varias imÃƒÂ¡genes en un documento PDF (una pÃƒÂ¡gina por imagen).
 pub fn imagenes_a_pdf(imagenes: &[PathBuf], destino: &Path) -> ResultadoApp<ResultadoConversion> {
     let inicio = Instant::now();
 
@@ -156,7 +160,7 @@ pub fn imagenes_a_pdf(imagenes: &[PathBuf], destino: &Path) -> ResultadoApp<Resu
             .with_guessed_format()
             .map_err(|err| ErrorApp::ArchivoDanado(format!("No se pudo leer la imagen: {err}")))?
             .decode()
-            .map_err(|err| ErrorApp::ArchivoDanado(format!("Imagen inválida o dañada: {err}")))?;
+            .map_err(|err| ErrorApp::ArchivoDanado(format!("Imagen invÃƒÂ¡lida o daÃƒÂ±ada: {err}")))?;
 
         let rgb = aplanar_sobre_blanco(&imagen);
         let (ancho_px, alto_px) = rgb.dimensions();
@@ -212,7 +216,7 @@ pub fn imagenes_a_pdf(imagenes: &[PathBuf], destino: &Path) -> ResultadoApp<Resu
             ],
         };
         let contenido_bytes = contenido.encode().map_err(|err| {
-            ErrorApp::ErrorBiblioteca(format!("Error al construir página PDF: {err}"))
+            ErrorApp::ErrorBiblioteca(format!("Error al construir pÃƒÂ¡gina PDF: {err}"))
         })?;
         let contenido_id = doc.add_object(Stream::new(dictionary! {}, contenido_bytes));
 
@@ -243,7 +247,7 @@ pub fn imagenes_a_pdf(imagenes: &[PathBuf], destino: &Path) -> ResultadoApp<Resu
     guardar_documento_seguro(&mut doc, destino, inicio)
 }
 
-/// Une varios archivos PDF en un único documento en el orden recibido.
+/// Une varios archivos PDF en un ÃƒÂºnico documento en el orden recibido.
 pub fn unir_pdfs(rutas: &[PathBuf], destino: &Path) -> ResultadoApp<ResultadoConversion> {
     let inicio = Instant::now();
 
@@ -298,7 +302,7 @@ pub fn unir_pdfs(rutas: &[PathBuf], destino: &Path) -> ResultadoApp<ResultadoCon
 
     if orden_paginas.is_empty() {
         return Err(ErrorApp::ArchivoDanado(
-            "Los documentos PDF seleccionados no contienen páginas válidas.".to_string(),
+            "Los documentos PDF seleccionados no contienen pÃƒÂ¡ginas vÃƒÂ¡lidas.".to_string(),
         ));
     }
 
@@ -338,7 +342,7 @@ pub fn unir_pdfs(rutas: &[PathBuf], destino: &Path) -> ResultadoApp<ResultadoCon
     guardar_documento_seguro(&mut resultado, destino, inicio)
 }
 
-/// Extrae las páginas o intervalos indicados hacia un nuevo documento PDF.
+/// Extrae las pÃƒÂ¡ginas o intervalos indicados hacia un nuevo documento PDF.
 pub fn extraer_paginas(
     origen: &Path,
     destino: &Path,
@@ -365,7 +369,7 @@ pub fn extraer_paginas(
     guardar_documento_seguro(&mut doc, destino, inicio)
 }
 
-/// Divide un documento PDF en archivos individuales (uno por cada página).
+/// Divide un documento PDF en archivos individuales (uno por cada pÃƒÂ¡gina).
 pub fn dividir_pdf(origen: &Path, carpeta_destino: &Path) -> ResultadoApp<Vec<PathBuf>> {
     if !origen.exists() {
         return Err(ErrorApp::ArchivoInexistente(origen.to_path_buf()));
@@ -378,7 +382,7 @@ pub fn dividir_pdf(origen: &Path, carpeta_destino: &Path) -> ResultadoApp<Vec<Pa
     let total = doc_base.get_pages().len() as u32;
     if total == 0 {
         return Err(ErrorApp::ArchivoDanado(
-            "El documento PDF no contiene páginas.".to_string(),
+            "El documento PDF no contiene pÃƒÂ¡ginas.".to_string(),
         ));
     }
 
@@ -408,7 +412,186 @@ pub fn dividir_pdf(origen: &Path, carpeta_destino: &Path) -> ResultadoApp<Vec<Pa
     Ok(generados)
 }
 
-/// Rota las páginas seleccionadas (o todas) en 90°, 180° o 270° en sentido horario.
+/// Divide un documento PDF en mÃºltiples archivos de salida segÃºn los tractos/grupos definidos.
+///
+/// Nunca modifica el PDF original y limpia automÃ¡ticamente cualquier temporal mediante RAII.
+pub fn dividir_pdf_por_tractos(
+    origen: &Path,
+    carpeta_destino: &Path,
+    tractos: &[TractoPdf],
+) -> ResultadoApp<Vec<PathBuf>> {
+    if !origen.exists() {
+        return Err(ErrorApp::ArchivoInexistente(origen.to_path_buf()));
+    }
+
+    let doc_base = Document::load(origen).map_err(|err| {
+        ErrorApp::ArchivoDanado(format!("No se pudo abrir el PDF {}: {err}", origen.display()))
+    })?;
+
+    let total = doc_base.get_pages().len() as u32;
+    if total == 0 {
+        return Err(ErrorApp::ArchivoDanado(
+            "El documento PDF no contiene pÃ¡ginas.".to_string(),
+        ));
+    }
+
+    let tractos_validos: Vec<&TractoPdf> = tractos
+        .iter()
+        .filter(|t| !t.paginas.is_empty())
+        .collect();
+
+    if tractos_validos.is_empty() {
+        return Err(ErrorApp::ErrorConversion(
+            "Debes definir al menos un tracto con pÃ¡ginas vÃ¡lidas para dividir el PDF.".to_string(),
+        ));
+    }
+
+    fs::create_dir_all(carpeta_destino)?;
+    let nombre_base = origen
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("documento");
+
+    let mut generados = Vec::with_capacity(tractos_validos.len());
+
+    for (idx, tracto) in tractos_validos.iter().enumerate() {
+        let mut conservar = HashSet::new();
+        for &p in &tracto.paginas {
+            if p == 0 || p > total {
+                return Err(ErrorApp::ErrorConversion(format!(
+                    "La pÃ¡gina {p} del tracto {} estÃ¡ fuera del rango vÃ¡lido (1..={total}).",
+                    idx + 1
+                )));
+            }
+            conservar.insert(p);
+        }
+
+        let mut copia = doc_base.clone();
+        let eliminar: Vec<u32> = (1..=total).filter(|p| !conservar.contains(p)).collect();
+        if !eliminar.is_empty() {
+            copia.delete_pages(&eliminar);
+            copia.prune_objects();
+        }
+
+        let nombre_limpio = sanear_nombre_tracto(&tracto.nombre_salida, nombre_base, idx + 1, &tracto.resumen_rango());
+        let ruta_salida = ruta_disponible(carpeta_destino, &nombre_limpio, "pdf");
+        guardar_documento_seguro(&mut copia, &ruta_salida, Instant::now())?;
+        generados.push(ruta_salida);
+    }
+
+    Ok(generados)
+}
+
+fn sanear_nombre_tracto(
+    nombre_usuario: &str,
+    nombre_base: &str,
+    indice_1: usize,
+    rango_resumen: &str,
+) -> String {
+    let recortado = nombre_usuario.trim();
+    let sin_ext = recortado
+        .strip_suffix(".pdf")
+        .or_else(|| recortado.strip_suffix(".PDF"))
+        .unwrap_or(recortado);
+
+    let limpio: String = sin_ext
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            otro => otro,
+        })
+        .collect::<String>()
+        .trim()
+        .to_string();
+
+    if !limpio.is_empty() {
+        return limpio;
+    }
+
+    let rango_archivo = rango_resumen.replace(", ", "_").replace(' ', "");
+    if rango_archivo.is_empty() {
+        format!("{nombre_base}_parte{indice_1}")
+    } else {
+        format!("{nombre_base}_pags_{rango_archivo}")
+    }
+}
+
+/// Cuenta rÃ¡pidamente las pÃ¡ginas de un documento PDF sin renderizarlas.
+pub fn contar_paginas_pdf(origen: &Path) -> ResultadoApp<u32> {
+    if !origen.exists() {
+        return Err(ErrorApp::ArchivoInexistente(origen.to_path_buf()));
+    }
+
+    if let Ok(pdfium_mutex) = obtener_pdfium() {
+        if let Ok(guard) = pdfium_mutex.lock() {
+            if let Ok(doc) = guard.load_pdf_from_file(origen, None) {
+                return Ok(doc.pages().len() as u32);
+            }
+        }
+    }
+
+    let doc = Document::load(origen).map_err(|err| {
+        ErrorApp::ArchivoDanado(format!("No se pudo abrir el PDF {}: {err}", origen.display()))
+    })?;
+    Ok(doc.get_pages().len() as u32)
+}
+
+/// Renderiza una sola pÃ¡gina de un PDF en baja resoluciÃ³n directamente en memoria (RGBA8),
+/// sin crear archivos temporales en disco, ideal para la carga diferida de miniaturas.
+pub fn renderizar_miniatura_pagina(
+    origen: &Path,
+    pagina_1_idx: u32,
+    ancho_objetivo_px: u32,
+) -> ResultadoApp<(Vec<u8>, u32, u32)> {
+    if !origen.exists() {
+        return Err(ErrorApp::ArchivoInexistente(origen.to_path_buf()));
+    }
+    if pagina_1_idx == 0 {
+        return Err(ErrorApp::ErrorConversion(
+            "El nÃºmero de pÃ¡gina debe ser mayor o igual a 1.".to_string(),
+        ));
+    }
+
+    let pdfium_guard = obtener_pdfium()?
+        .lock()
+        .map_err(|_| ErrorApp::ErrorBiblioteca("Error al adquirir bloqueo de PDFium.".to_string()))?;
+
+    let documento = pdfium_guard.load_pdf_from_file(origen, None).map_err(|err| {
+        ErrorApp::ArchivoDanado(format!("PDFium no pudo abrir el documento: {err}"))
+    })?;
+
+    let pagina = documento
+        .pages()
+        .get((pagina_1_idx - 1) as i32)
+        .map_err(|err| {
+            ErrorApp::ErrorBiblioteca(format!(
+                "No se pudo acceder a la pÃ¡gina {pagina_1_idx}: {err}"
+            ))
+        })?;
+
+    let ancho = ancho_objetivo_px.clamp(64, 240) as i32;
+    let config = PdfRenderConfig::new().set_target_width(ancho);
+
+    let imagen = pagina
+        .render_with_config(&config)
+        .map_err(|err| {
+            ErrorApp::ErrorBiblioteca(format!(
+                "Error al renderizar miniatura de la pÃ¡gina {pagina_1_idx}: {err}"
+            ))
+        })?
+        .as_image()
+        .map_err(|err| {
+            ErrorApp::ErrorBiblioteca(format!(
+                "Error al convertir miniatura de la pÃ¡gina {pagina_1_idx}: {err}"
+            ))
+        })?;
+
+    let rgba = imagen.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    Ok((rgba.into_raw(), w, h))
+}
+
+/// Rota las pÃƒÂ¡ginas seleccionadas (o todas) en 90Ã‚Â°, 180Ã‚Â° o 270Ã‚Â° en sentido horario.
 pub fn rotar_paginas(
     origen: &Path,
     destino: &Path,
@@ -418,7 +601,7 @@ pub fn rotar_paginas(
     let inicio = Instant::now();
     if !matches!(grados, 90 | 180 | 270) {
         return Err(ErrorApp::ErrorConversion(format!(
-            "Ángulo de rotación no válido ({grados}°). Usa 90°, 180° o 270°."
+            "ÃƒÂngulo de rotaciÃƒÂ³n no vÃƒÂ¡lido ({grados}Ã‚Â°). Usa 90Ã‚Â°, 180Ã‚Â° o 270Ã‚Â°."
         )));
     }
     if !origen.exists() {
@@ -470,7 +653,7 @@ fn obtener_pdfium() -> ResultadoApp<&'static Mutex<Pdfium>> {
     })
 }
 
-/// Renderiza las páginas de un PDF a imágenes PNG o JPG mediante `pdfium-render` (`pdfium.dll`).
+/// Renderiza las pÃƒÂ¡ginas de un PDF a imÃƒÂ¡genes PNG o JPG mediante `pdfium-render` (`pdfium.dll`).
 pub fn renderizar_pdf_a_imagenes(
     origen: &Path,
     carpeta_destino: &Path,
@@ -519,7 +702,7 @@ pub fn renderizar_pdf_a_imagenes(
             .pages()
             .get((num_pagina - 1) as i32)
             .map_err(|err| {
-                ErrorApp::ErrorBiblioteca(format!("Error al acceder a la página {num_pagina}: {err}"))
+                ErrorApp::ErrorBiblioteca(format!("Error al acceder a la pÃƒÂ¡gina {num_pagina}: {err}"))
             })?;
 
         let ancho_objetivo = (pagina.width().to_inches() * dpi_efectivo).round().max(1.0) as i32;
@@ -529,13 +712,13 @@ pub fn renderizar_pdf_a_imagenes(
             .render_with_config(&config)
             .map_err(|err| {
                 ErrorApp::ErrorBiblioteca(format!(
-                    "Error al renderizar la página {num_pagina}: {err}"
+                    "Error al renderizar la pÃƒÂ¡gina {num_pagina}: {err}"
                 ))
             })?
             .as_image()
             .map_err(|err| {
                 ErrorApp::ErrorBiblioteca(format!(
-                    "Error al convertir la página {num_pagina} a imagen: {err}"
+                    "Error al convertir la pÃƒÂ¡gina {num_pagina} a imagen: {err}"
                 ))
             })?;
 
@@ -566,7 +749,7 @@ pub fn renderizar_pdf_a_imagenes(
     Ok(generados)
 }
 
-/// Extrae imágenes incrustadas (XObject /Image) cuando el formato interno es compatible.
+/// Extrae imÃƒÂ¡genes incrustadas (XObject /Image) cuando el formato interno es compatible.
 pub fn extraer_imagenes_incrustadas(
     origen: &Path,
     carpeta_destino: &Path,
@@ -676,7 +859,7 @@ pub fn extraer_imagenes_incrustadas(
             );
             img.save_with_format(&ruta_salida, ImageFormat::Png)
                 .map_err(|err| {
-                    ErrorApp::ErrorBiblioteca(format!("Error al guardar imagen extraída: {err}"))
+                    ErrorApp::ErrorBiblioteca(format!("Error al guardar imagen extraÃƒÂ­da: {err}"))
                 })?;
             extraidas.push(ruta_salida);
             indice += 1;
@@ -685,7 +868,7 @@ pub fn extraer_imagenes_incrustadas(
 
     if extraidas.is_empty() {
         return Err(ErrorApp::ErrorConversion(
-            "No se encontraron imágenes incrustadas extraíbles en este documento PDF.".to_string(),
+            "No se encontraron imÃƒÂ¡genes incrustadas extraÃƒÂ­bles en este documento PDF.".to_string(),
         ));
     }
 
@@ -722,7 +905,7 @@ pub fn resolver_ruta_pdfium() -> ResultadoApp<PathBuf> {
     }
 
     Err(ErrorApp::ErrorBiblioteca(
-        "No se encontró pdfium.dll en la carpeta de la aplicación ni en resources/. Es necesario para renderizar PDF a imágenes.".to_string(),
+        "No se encontrÃƒÂ³ pdfium.dll en la carpeta de la aplicaciÃƒÂ³n ni en resources/. Es necesario para renderizar PDF a imÃƒÂ¡genes.".to_string(),
     ))
 }
 
@@ -751,7 +934,7 @@ fn resumir_lote_generado(
     inicio: Instant,
 ) -> ResultadoApp<ResultadoConversion> {
     let primero = generados.first().ok_or_else(|| {
-        ErrorApp::ErrorConversion("No se generó ningún archivo de salida.".to_string())
+        ErrorApp::ErrorConversion("No se generÃƒÂ³ ningÃƒÂºn archivo de salida.".to_string())
     })?;
     let total_bytes: u64 = generados
         .iter()

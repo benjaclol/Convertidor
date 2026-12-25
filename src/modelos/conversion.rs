@@ -43,6 +43,78 @@ impl Default for OpcionesImagen {
     }
 }
 
+/// Definición de un archivo de salida (tracto/grupo) al dividir un documento PDF.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TractoPdf {
+    /// Nombre deseado para el archivo de salida (sin ruta; si está vacío se genera automáticamente).
+    pub nombre_salida: String,
+    /// Páginas 1-indexadas que componen este archivo de salida.
+    pub paginas: Vec<u32>,
+}
+
+impl TractoPdf {
+    /// Devuelve una representación compacta de las páginas (ej. `"1-5"` o `"1, 3-5, 8"`).
+    pub fn resumen_rango(&self) -> String {
+        compactar_paginas_a_texto(&self.paginas)
+    }
+}
+
+/// Compacta una lista de páginas 1-indexadas en intervalos legibles (ej. `[1,2,3,5,6]` → `"1-3, 5-6"`).
+pub fn compactar_paginas_a_texto(paginas: &[u32]) -> String {
+    if paginas.is_empty() {
+        return String::new();
+    }
+    let mut ordenadas = paginas.to_vec();
+    ordenadas.sort_unstable();
+    ordenadas.dedup();
+
+    let mut partes = Vec::new();
+    let mut inicio = ordenadas[0];
+    let mut fin = ordenadas[0];
+
+    for &p in &ordenadas[1..] {
+        if p == fin + 1 {
+            fin = p;
+        } else {
+            if inicio == fin {
+                partes.push(inicio.to_string());
+            } else {
+                partes.push(format!("{inicio}-{fin}"));
+            }
+            inicio = p;
+            fin = p;
+        }
+    }
+    if inicio == fin {
+        partes.push(inicio.to_string());
+    } else {
+        partes.push(format!("{inicio}-{fin}"));
+    }
+
+    partes.join(", ")
+}
+
+/// Genera un resumen legible de los tractos configurados para la tarjeta de la cola.
+/// Ejemplo: `"3 archivos de salida: [1-5], [6-15], [16]"`.
+pub fn resumen_tractos_pdf(tractos: &[TractoPdf]) -> String {
+    let validos: Vec<String> = tractos
+        .iter()
+        .filter(|t| !t.paginas.is_empty())
+        .map(|t| format!("[{}]", t.resumen_rango()))
+        .collect();
+
+    if validos.is_empty() {
+        return String::new();
+    }
+
+    format!(
+        "{} archivo{} de salida: {}",
+        validos.len(),
+        if validos.len() == 1 { "" } else { "s" },
+        validos.join(", ")
+    )
+}
+
 /// Opciones de manipulación o conversión para PDF.
 #[derive(Debug, Clone)]
 pub struct OpcionesPdf {
@@ -51,6 +123,9 @@ pub struct OpcionesPdf {
     pub rango_paginas: String,
     pub rotacion_grados: u16,
     pub dpi: u16,
+    /// Tractos/grupos personalizados para `OperacionPdf::Dividir`.
+    /// Si está vacío, divide en 1 archivo por página.
+    pub tractos: Vec<TractoPdf>,
 }
 
 impl Default for OpcionesPdf {
@@ -61,6 +136,7 @@ impl Default for OpcionesPdf {
             rango_paginas: String::new(),
             rotacion_grados: 90,
             dpi: 150,
+            tractos: Vec::new(),
         }
     }
 }

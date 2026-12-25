@@ -18,6 +18,7 @@ export component PanelConfiguracion inherits Rectangle {
     in-out property <string> operacion_pdf: "PDF a imágenes";
     in-out property <string> rango_paginas_pdf: "";
     in-out property <string> rotacion_pdf: "90°";
+    in property <string> resumen_division_pdf: "";
 
     // Ajustes de Audio (y extracción de audio desde video)
     in-out property <string> bitrate_audio: "192 kbps";
@@ -34,6 +35,7 @@ export component PanelConfiguracion inherits Rectangle {
 
     callback elegir_carpeta_destino();
     callback abrir_carpeta_destino();
+    callback abrir_modal_dividir_pdf();
 
     width: 316px;
     border-radius: Tema.radio_grande;
@@ -169,6 +171,39 @@ export component PanelConfiguracion inherits Rectangle {
                     "Extraer imágenes incrustadas"
                 ];
                 current-value <=> root.operacion_pdf;
+            }
+
+            if root.operacion_pdf == "Dividir PDF" : VerticalLayout {
+                spacing: 8px;
+
+                Rectangle {
+                    height: 34px;
+                    border-radius: Tema.radio_medio;
+                    background: area_div.has-hover ? Tema.acento_hover : Tema.acento;
+
+                    area_div := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.abrir_modal_dividir_pdf(); }
+                    }
+
+                    Text {
+                        text: "Elegir páginas / rangos";
+                        color: #ffffff;
+                        font-size: 12px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Text {
+                    text: root.resumen_division_pdf != ""
+                        ? root.resumen_division_pdf
+                        : "Modo actual: 1 archivo por página";
+                    color: root.resumen_division_pdf != "" ? Tema.acento : Tema.texto_tenue;
+                    font-size: 11px;
+                    wrap: word-wrap;
+                }
             }
 
             if root.operacion_pdf == "Extraer páginas" || root.operacion_pdf == "Rotar páginas" || root.operacion_pdf == "PDF a imágenes" : VerticalLayout {

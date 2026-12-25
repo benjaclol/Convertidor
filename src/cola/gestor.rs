@@ -23,7 +23,7 @@ use crate::error::{ErrorApp, ResultadoApp};
 use crate::modelos::archivo::{CategoriaArchivo, InfoArchivo, es_conversion_valida};
 use crate::modelos::conversion::{
     OpcionesAudio, OpcionesConversion, OpcionesImagen, OpcionesPdf, OpcionesVideo, OperacionPdf,
-    ResultadoConversion,
+    ResultadoConversion, TractoPdf, resumen_tractos_pdf,
 };
 use crate::servicios::archivos::{
     construir_ruta_salida, resolver_carpeta_destino, verificar_espacio_disponible,
@@ -60,6 +60,11 @@ pub enum ComandoCola {
     ActualizarFormatoTarea {
         id: u64,
         formato: String,
+    },
+    /// Actualiza los tractos/grupos personalizados para dividir un PDF individual.
+    ActualizarTractosPdf {
+        id: u64,
+        tractos: Vec<TractoPdf>,
     },
     /// Actualiza el formato de salida de las tareas pendientes compatibles.
     ActualizarFormatoPendientes {
@@ -528,6 +533,32 @@ fn manejar_comando_inactivo(
             emitir(tx_eventos, tareas, procesando, msg, aviso, None);
         }
 
+        ComandoCola::ActualizarTractosPdf { id, tractos } => {
+            let mut msg = "Configuración de división PDF actualizada.".to_string();
+            if let Some(tarea) = tareas.iter_mut().find(|t| t.id == id) {
+                if let OpcionesConversion::Pdf(ref mut op_pdf) = tarea.opciones {
+                    op_pdf.operacion = OperacionPdf::Dividir;
+                    op_pdf.formato_salida = "PDF".to_string();
+                    op_pdf.tractos = tractos;
+                    if matches!(
+                        tarea.estado,
+                        EstadoTarea::Completado | EstadoTarea::Error | EstadoTarea::Cancelado
+                    ) {
+                        tarea.estado = EstadoTarea::Pendiente;
+                        tarea.progreso = Some(0.0);
+                        tarea.mensaje_error = None;
+                    }
+                    let resumen = resumen_tractos_pdf(&op_pdf.tractos);
+                    msg = if resumen.is_empty() {
+                        format!("{}: dividir en 1 archivo por página.", tarea.archivo.nombre)
+                    } else {
+                        format!("{}: {resumen}", tarea.archivo.nombre)
+                    };
+                }
+            }
+            emitir(tx_eventos, tareas, procesando, msg, None, None);
+        }
+
         ComandoCola::ActualizarFormatoPendientes { categoria, formato } => {
             for tarea in tareas.iter_mut() {
                 if tarea.estado == EstadoTarea::Pendiente && tarea.archivo.categoria == categoria {
@@ -577,8 +608,13 @@ fn manejar_comando_inactivo(
                         && tarea.archivo.categoria == CategoriaArchivo::Pdf
                     {
                         let formato_actual = tarea.opciones.formato_salida().to_string();
+                        let tractos_actuales = match &tarea.opciones {
+                            OpcionesConversion::Pdf(prev) => prev.tractos.clone(),
+                            _ => Vec::new(),
+                        };
                         let mut fusion = op_pdf.clone();
                         fusion.formato_salida = formato_actual;
+                        fusion.tractos = tractos_actuales;
                         tarea.opciones = OpcionesConversion::Pdf(fusion);
                     }
                 }
