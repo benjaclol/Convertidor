@@ -109,3 +109,67 @@ pub fn listar_archivos_de_carpeta(carpeta: &Path) -> ResultadoApp<Vec<PathBuf>> 
     rutas.sort();
     Ok(rutas)
 }
+
+/// Consulta los bytes libres disponibles en el volumen correspondiente a `carpeta` en Windows.
+#[cfg(windows)]
+pub fn espacio_libre_en_ruta(carpeta: &Path) -> ResultadoApp<u64> {
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetDiskFreeSpaceExW(
+            lpDirectoryName: *const u16,
+            lpFreeBytesAvailableToCaller: *mut u64,
+            lpTotalNumberOfBytes: *mut u64,
+            lpTotalNumberOfFreeBytes: *mut u64,
+        ) -> i32;
+    }
+
+    let ruta_consulta = if carpeta.exists() {
+        carpeta.to_path_buf()
+    } else {
+        carpeta
+            .ancestors()
+            .find(|a| a.exists())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."))
+    };
+
+    let wide: Vec<u16> = ruta_consulta
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+
+    let mut disponible_usuario: u64 = 0;
+    let mut total_bytes: u64 = 0;
+    let mut total_libre: u64 = 0;
+
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut disponible_usuario,
+            &mut total_bytes,
+            &mut total_libre,
+        )
+    };
+
+    if ok == 0 {
+        return Err(ErrorApp::ErrorIo(std::io::Error::last_os_error()));
+    }
+
+    Ok(disponible_usuario)
+}
+
+/// Comprueba que exista espacio libre suficiente en la carpeta de destino antes de convertir.
+pub fn verificar_espacio_disponible(carpeta: &Path, bytes_requeridos: u64) -> ResultadoApp<u64> {
+    let libres = espacio_libre_en_ruta(carpeta)?;
+    if libres < bytes_requeridos {
+        return Err(ErrorApp::EspacioInsuficiente(format!(
+            "se requieren al menos {} y solo hay {} disponibles",
+            crate::modelos::archivo::formatear_tamano(bytes_requeridos),
+            crate::modelos::archivo::formatear_tamano(libres)
+        )));
+    }
+    Ok(libres)
+}
