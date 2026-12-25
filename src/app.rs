@@ -1,23 +1,28 @@
 //! Inicialización y coordinación entre la interfaz Slint, el runtime Tokio
 //! y el gestor secuencial de la cola de conversiones.
 
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use slint::winit_030::winit::event::WindowEvent;
 use slint::winit_030::{EventResult, WinitWindowAccessor};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{CloseRequestResponse, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::cola::gestor::{ComandoCola, InstantaneaCola, iniciar_gestor_cola};
 use crate::cola::tarea::EstadoTarea;
-use crate::config::ConfiguracionApp;
+use crate::config::{ComportamientoCierre, ConfiguracionApp};
 use crate::error::{ErrorApp, ResultadoApp};
 use crate::modelos::archivo::{CategoriaArchivo, formatear_tamano};
 use crate::modelos::conversion::{
     OpcionesAudio, OpcionesImagen, OpcionesPdf, OpcionesVideo, OperacionPdf,
 };
 use crate::servicios::archivos::{abrir_en_explorador, listar_archivos_de_carpeta};
+use crate::servicios::notificaciones::notificar_evento;
+use crate::windows::atajos::GestorAtajos;
+use crate::windows::bandeja::{AccionBandeja, BandejaSistema};
 
 slint::include_modules!();
 
@@ -447,11 +452,24 @@ pub fn ejecutar_aplicacion() -> ResultadoApp<()> {
         });
     }
 
-    // Receptor de eventos de la cola que actualiza la UI desde el bucle de eventos de Slint.
+    // Receptor de eventos de la cola que actualiza la UI y dispara notificaciones relevantes.
     {
         let ui_weak = ventana.as_weak();
+        let cfg_arc = Arc::clone(&configuracion);
+        let handle_notif = runtime.handle().clone();
         runtime.spawn(async move {
             while let Some(instantanea) = rx_eventos.recv().await {
+                if let Some(evento_notif) = instantanea.evento_notificacion.clone() {
+                    let habilitado = cfg_arc
+                        .lock()
+                        .map(|c| c.notificaciones_activas)
+                        .unwrap_or(true);
+                    if habilitado {
+                        handle_notif.spawn_blocking(move || {
+                            notificar_evento(&evento_notif, true);
+                        });
+                    }
+                }
                 let ui_ref = ui_weak.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ui) = ui_ref.upgrade() {
@@ -462,11 +480,125 @@ pub fn ejecutar_aplicacion() -> ResultadoApp<()> {
         });
     }
 
+    // Integración nativa de Windows: bandeja del sistema, atajo global y comportamiento al cerrar.
+    let bandeja = BandejaSistema::nueva().ok();
+    let atajos = match GestorAtajos::registrar_ctrl_shift_k() {
+        Ok(g) => Some(g),
+        Err(err) => {
+            ventana.set_aviso_alerta(SharedString::from(err.to_string()));
+            None
+        }
+    };
+
+    let ventana_visible = Rc::new(Cell::new(true));
+
+    // Al cerrar la ventana con la X, minimizar a la bandeja sin detener la cola (si está configurado).
+    {
+        let ui_weak = ventana.as_weak();
+        let cfg_arc = Arc::clone(&configuracion);
+        let cola = controlador_cola.clone();
+        let vis = Rc::clone(&ventana_visible);
+        let tiene_bandeja = bandeja.is_some();
+
+        ventana.window().on_close_requested(move || {
+            let comportamiento = cfg_arc
+                .lock()
+                .map(|c| c.comportamiento_cierre)
+                .unwrap_or(ComportamientoCierre::MinimizarABandeja);
+
+            if tiene_bandeja && comportamiento == ComportamientoCierre::MinimizarABandeja {
+                vis.set(false);
+                if let Some(ui) = ui_weak.upgrade() {
+                    let _ = ui.window().hide();
+                }
+                CloseRequestResponse::HideWindow
+            } else {
+                cola.enviar(ComandoCola::CancelarTodo);
+                let _ = slint::quit_event_loop();
+                CloseRequestResponse::HideWindow
+            }
+        });
+    }
+
+    // Temporizador ligero (100 ms) en el hilo principal para atender eventos de bandeja y Ctrl+Shift+K.
+    let temporizador_windows = Timer::default();
+    {
+        let ui_weak = ventana.as_weak();
+        let cola = controlador_cola.clone();
+        let vis = Rc::clone(&ventana_visible);
+
+        temporizador_windows.start(TimerMode::Repeated, Duration::from_millis(100), move || {
+            if let Some(ref b) = bandeja {
+                if let Some(accion) = b.sondear_accion() {
+                    match accion {
+                        AccionBandeja::Mostrar => {
+                            if let Some(ui) = ui_weak.upgrade() {
+                                mostrar_y_enfocar_ventana(&ui, &vis);
+                            }
+                        }
+                        AccionBandeja::Ocultar => {
+                            if let Some(ui) = ui_weak.upgrade() {
+                                ocultar_ventana(&ui, &vis);
+                            }
+                        }
+                        AccionBandeja::Alternar => {
+                            if let Some(ui) = ui_weak.upgrade() {
+                                alternar_ventana(&ui, &vis);
+                            }
+                        }
+                        AccionBandeja::Salir => {
+                            cola.enviar(ComandoCola::CancelarTodo);
+                            let _ = slint::quit_event_loop();
+                        }
+                    }
+                }
+            }
+
+            if let Some(ref a) = atajos {
+                if a.fue_pulsado() {
+                    if let Some(ui) = ui_weak.upgrade() {
+                        alternar_ventana(&ui, &vis);
+                    }
+                }
+            }
+        });
+    }
+
     ventana
-        .run()
-        .map_err(|err| ErrorApp::ErrorInterfaz(format!("Error en el bucle de ventana: {err}")))?;
+        .show()
+        .map_err(|err| ErrorApp::ErrorInterfaz(format!("No se pudo mostrar la ventana: {err}")))?;
+
+    slint::run_event_loop_until_quit()
+        .map_err(|err| ErrorApp::ErrorInterfaz(format!("Error en el bucle de eventos: {err}")))?;
 
     Ok(())
+}
+
+fn mostrar_y_enfocar_ventana(ventana: &VentanaPrincipal, visible: &Cell<bool>) {
+    let _ = ventana.window().show();
+    ventana.window().with_winit_window(|w| {
+        w.set_minimized(false);
+        w.focus_window();
+    });
+    visible.set(true);
+}
+
+fn ocultar_ventana(ventana: &VentanaPrincipal, visible: &Cell<bool>) {
+    let _ = ventana.window().hide();
+    visible.set(false);
+}
+
+fn alternar_ventana(ventana: &VentanaPrincipal, visible: &Cell<bool>) {
+    let esta_minimizada = ventana
+        .window()
+        .with_winit_window(|w| w.is_minimized().unwrap_or(false))
+        .unwrap_or(false);
+
+    if visible.get() && !esta_minimizada {
+        ocultar_ventana(ventana, visible);
+    } else {
+        mostrar_y_enfocar_ventana(ventana, visible);
+    }
 }
 
 fn actualizar_formatos_ui(ventana: &VentanaPrincipal, categoria: CategoriaArchivo) {
