@@ -47,6 +47,7 @@ export component ColaArchivos inherits VerticalLayout {
     callback eliminar_elemento(int);
     callback reintentar_fallidos();
     callback limpiar_cola();
+    callback abrir_archivo(string);
     callback abrir_carpeta_salida(string);
 
     spacing: 12px;
@@ -208,6 +209,7 @@ export component ColaArchivos inherits VerticalLayout {
                 for item in root.elementos : ElementoArchivo {
                     elemento: item;
                     eliminar(id) => { root.eliminar_elemento(id); }
+                    abrir_archivo(ruta) => { root.abrir_archivo(ruta); }
                     abrir_carpeta_salida(ruta) => { root.abrir_carpeta_salida(ruta); }
                 }
             }

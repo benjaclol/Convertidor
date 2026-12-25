@@ -29,6 +29,10 @@ export component VentanaPrincipal inherits Window {
     // Configuración activa
     in-out property <[string]> formatos_disponibles: ["PNG", "JPG", "WEBP", "BMP", "TIFF", "GIF", "ICO", "PDF"];
     in-out property <string> formato_seleccionado: "PNG";
+    in-out property <int> calidad_imagen: 85;
+    in-out property <string> ancho_imagen: "";
+    in-out property <string> alto_imagen: "";
+    in-out property <bool> mantener_proporcion: true;
     in-out property <string> carpeta_destino_texto: "Misma carpeta del archivo original";
 
     // Callbacks hacia la lógica de Rust
@@ -41,6 +45,7 @@ export component VentanaPrincipal inherits Window {
     callback limpiar_cola();
     callback elegir_carpeta_destino();
     callback abrir_carpeta_destino();
+    callback abrir_archivo(string);
     callback abrir_carpeta_archivo(string);
     callback iniciar_conversion();
     callback cancelar_conversion();
@@ -70,6 +75,7 @@ export component VentanaPrincipal inherits Window {
                 eliminar_elemento(id) => { root.eliminar_elemento(id); }
                 reintentar_fallidos => { root.reintentar_fallidos(); }
                 limpiar_cola => { root.limpiar_cola(); }
+                abrir_archivo(ruta) => { root.abrir_archivo(ruta); }
                 abrir_carpeta_salida(ruta) => { root.abrir_carpeta_archivo(ruta); }
             }
 
@@ -77,6 +83,10 @@ export component VentanaPrincipal inherits Window {
                 categoria_activa: root.categoria_activa;
                 formatos_disponibles: root.formatos_disponibles;
                 formato_seleccionado <=> root.formato_seleccionado;
+                calidad_imagen <=> root.calidad_imagen;
+                ancho_imagen <=> root.ancho_imagen;
+                alto_imagen <=> root.alto_imagen;
+                mantener_proporcion <=> root.mantener_proporcion;
                 carpeta_destino_texto: root.carpeta_destino_texto;
 
                 cambiar_formato(fmt) => { root.cambiar_formato(fmt); }

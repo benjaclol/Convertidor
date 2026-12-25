@@ -39,6 +39,12 @@ pub enum ComandoCola {
     IniciarProcesamiento {
         carpeta_destino: Option<PathBuf>,
         politica: PoliticaSobrescritura,
+        opciones_imagen: Option<OpcionesImagen>,
+    },
+    /// Actualiza el formato de salida de las tareas pendientes compatibles.
+    ActualizarFormatoPendientes {
+        categoria: CategoriaArchivo,
+        formato: String,
     },
     /// Solicita la cancelación de la tarea activa y detiene la cola actual.
     CancelarActual,
@@ -110,7 +116,17 @@ pub fn iniciar_gestor_cola(
                                     });
 
                                 let opciones = crear_opciones_iniciales(info.categoria, formato);
-                                tareas.push(TareaConversion::nueva(siguiente_id, info, opciones));
+                                let detalle_origen = if info.categoria == CategoriaArchivo::Imagen {
+                                    imagenes::obtener_info_imagen(&info.ruta)
+                                        .ok()
+                                        .map(|m| format!("{} × {} px", m.ancho, m.alto))
+                                } else {
+                                    None
+                                };
+                                let mut tarea =
+                                    TareaConversion::nueva(siguiente_id, info, opciones);
+                                tarea.detalle_origen = detalle_origen;
+                                tareas.push(tarea);
                                 siguiente_id += 1;
                                 agregados += 1;
                             }
@@ -193,11 +209,52 @@ pub fn iniciar_gestor_cola(
                     );
                 }
 
+                ComandoCola::ActualizarFormatoPendientes { categoria, formato } => {
+                    for tarea in &mut tareas {
+                        if tarea.estado == EstadoTarea::Pendiente
+                            && tarea.archivo.categoria == categoria
+                        {
+                            match &mut tarea.opciones {
+                                OpcionesConversion::Imagen(op) => {
+                                    op.formato_salida = formato.clone();
+                                }
+                                OpcionesConversion::Pdf(op) => {
+                                    op.formato_salida = formato.clone();
+                                }
+                                OpcionesConversion::Audio(op) => {
+                                    op.formato_salida = formato.clone();
+                                }
+                                OpcionesConversion::Video(op) => {
+                                    op.formato_salida = formato.clone();
+                                }
+                            }
+                        }
+                    }
+                    emitir(
+                        &tx_eventos,
+                        &tareas,
+                        false,
+                        format!("Formato de salida actualizado a {formato}."),
+                        None,
+                    );
+                }
+
                 ComandoCola::IniciarProcesamiento {
                     carpeta_destino,
                     politica,
+                    opciones_imagen,
                 } => {
                     cancelacion_worker.store(false, Ordering::SeqCst);
+
+                    if let Some(op_img) = opciones_imagen {
+                        for tarea in &mut tareas {
+                            if tarea.estado == EstadoTarea::Pendiente
+                                && tarea.archivo.categoria == CategoriaArchivo::Imagen
+                            {
+                                tarea.opciones = OpcionesConversion::Imagen(op_img.clone());
+                            }
+                        }
+                    }
 
                     let indices_pendientes: Vec<usize> = tareas
                         .iter()

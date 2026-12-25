@@ -14,6 +14,7 @@ use crate::cola::tarea::EstadoTarea;
 use crate::config::ConfiguracionApp;
 use crate::error::{ErrorApp, ResultadoApp};
 use crate::modelos::archivo::{CategoriaArchivo, formatear_tamano};
+use crate::modelos::conversion::OpcionesImagen;
 use crate::servicios::archivos::{abrir_en_explorador, listar_archivos_de_carpeta};
 
 slint::include_modules!();
@@ -90,9 +91,15 @@ pub fn ejecutar_aplicacion() -> ResultadoApp<()> {
     // Cambio de formato de salida.
     {
         let ui_weak = ventana.as_weak();
+        let cola = controlador_cola.clone();
         ventana.on_cambiar_formato(move |formato| {
             if let Some(ui) = ui_weak.upgrade() {
-                ui.set_formato_seleccionado(formato);
+                let categoria = CategoriaArchivo::desde_indice(ui.get_categoria_activa());
+                ui.set_formato_seleccionado(formato.clone());
+                cola.enviar(ComandoCola::ActualizarFormatoPendientes {
+                    categoria,
+                    formato: formato.to_string(),
+                });
             }
         });
     }
@@ -250,6 +257,18 @@ pub fn ejecutar_aplicacion() -> ResultadoApp<()> {
 
     {
         let ui_weak = ventana.as_weak();
+        ventana.on_abrir_archivo(move |ruta_str| {
+            let ruta = PathBuf::from(ruta_str.as_str());
+            if let Err(err) = abrir_en_explorador(&ruta) {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_aviso_alerta(SharedString::from(err.to_string()));
+                }
+            }
+        });
+    }
+
+    {
+        let ui_weak = ventana.as_weak();
         ventana.on_abrir_carpeta_archivo(move |ruta_str| {
             let ruta = PathBuf::from(ruta_str.as_str());
             let carpeta = ruta.parent().unwrap_or(&ruta);
@@ -263,6 +282,7 @@ pub fn ejecutar_aplicacion() -> ResultadoApp<()> {
 
     // Iniciar y cancelar procesamiento.
     {
+        let ui_weak = ventana.as_weak();
         let cola = controlador_cola.clone();
         let cfg_arc = Arc::clone(&configuracion);
         ventana.on_iniciar_conversion(move || {
@@ -271,9 +291,53 @@ pub fn ejecutar_aplicacion() -> ResultadoApp<()> {
                 .map(|c| (c.carpeta_destino.clone(), c.politica_sobrescritura))
                 .unwrap_or_default();
 
+            let opciones_imagen = ui_weak.upgrade().and_then(|ui| {
+                let categoria = CategoriaArchivo::desde_indice(ui.get_categoria_activa());
+                if categoria != CategoriaArchivo::Imagen {
+                    return None;
+                }
+                let ancho_txt = ui.get_ancho_imagen().trim().to_string();
+                let alto_txt = ui.get_alto_imagen().trim().to_string();
+                let ancho = if ancho_txt.is_empty() {
+                    None
+                } else {
+                    match ancho_txt.parse::<u32>() {
+                        Ok(v) => Some(v),
+                        Err(_) => {
+                            ui.set_aviso_alerta(SharedString::from(
+                                "El ancho personalizado debe ser un número entero positivo.",
+                            ));
+                            return None;
+                        }
+                    }
+                };
+                let alto = if alto_txt.is_empty() {
+                    None
+                } else {
+                    match alto_txt.parse::<u32>() {
+                        Ok(v) => Some(v),
+                        Err(_) => {
+                            ui.set_aviso_alerta(SharedString::from(
+                                "El alto personalizado debe ser un número entero positivo.",
+                            ));
+                            return None;
+                        }
+                    }
+                };
+
+                Some(OpcionesImagen {
+                    formato_salida: ui.get_formato_seleccionado().to_string(),
+                    ancho,
+                    alto,
+                    mantener_proporcion: ui.get_mantener_proporcion(),
+                    calidad: ui.get_calidad_imagen().clamp(1, 100) as u8,
+                })
+            });
+
             cola.enviar(ComandoCola::IniciarProcesamiento {
                 carpeta_destino,
                 politica,
+                opciones_imagen,
             });
         });
     }
@@ -335,12 +399,24 @@ fn aplicar_instantanea_ui(ventana: &VentanaPrincipal, instantanea: InstantaneaCo
             EstadoTarea::Cancelado => {}
         }
 
-        let resumen_salida = match (tarea.tamano_salida_bytes, tarea.duracion_ms) {
-            (Some(bytes), Some(ms)) => format!(
-                "Generado ({}) en {:.2} s",
-                formatear_tamano(bytes),
-                ms as f64 / 1000.0
-            ),
+        let tamano_con_detalle = match &tarea.detalle_origen {
+            Some(det) => format!("{} ({det})", tarea.archivo.tamano_legible()),
+            None => tarea.archivo.tamano_legible(),
+        };
+
+        let resumen_salida = match (&tarea.ruta_salida, tarea.tamano_salida_bytes, tarea.duracion_ms)
+        {
+            (Some(ruta), Some(bytes), Some(ms)) => {
+                let nombre_salida = ruta
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("archivo");
+                format!(
+                    "Generado: {nombre_salida} ({}) en {:.2} s",
+                    formatear_tamano(bytes),
+                    ms as f64 / 1000.0
+                )
+            }
             _ => String::new(),
         };
 
@@ -348,7 +424,7 @@ fn aplicar_instantanea_ui(ventana: &VentanaPrincipal, instantanea: InstantaneaCo
             id: tarea.id as i32,
             nombre: SharedString::from(tarea.archivo.nombre.as_str()),
             extension: SharedString::from(tarea.archivo.extension.as_str()),
-            tamano: SharedString::from(tarea.archivo.tamano_legible()),
+            tamano: SharedString::from(tamano_con_detalle),
             formato_salida: SharedString::from(tarea.opciones.formato_salida()),
             estado_texto: SharedString::from(tarea.estado.etiqueta()),
             estado_codigo: tarea.estado.codigo_ui(),

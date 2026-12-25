@@ -3,6 +3,7 @@ import { Tema, ElementoColaUI } from "../tema.slint";
 export component ElementoArchivo inherits Rectangle {
     in property <ElementoColaUI> elemento;
     callback eliminar(int);
+    callback abrir_archivo(string);
     callback abrir_carpeta_salida(string);
 
     background: Tema.superficie_elevada;
@@ -94,6 +95,30 @@ export component ElementoArchivo inherits Rectangle {
                 if root.elemento.estado_codigo == 3 && root.elemento.ruta_salida != "" : Rectangle {
                     height: 24px;
                     border-radius: Tema.radio_pequeno;
+                    background: area_ver.has-hover ? Tema.superficie_hover : Tema.superficie;
+                    border-width: 1px;
+                    border-color: Tema.borde;
+
+                    area_ver := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.abrir_archivo(root.elemento.ruta_salida); }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        Text {
+                            text: "Ver";
+                            color: Tema.texto_primario;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                if root.elemento.estado_codigo == 3 && root.elemento.ruta_salida != "" : Rectangle {
+                    height: 24px;
+                    border-radius: Tema.radio_pequeno;
                     background: area_abrir.has-hover ? Tema.superficie_hover : Tema.superficie;
                     border-width: 1px;
                     border-color: Tema.borde;
@@ -107,7 +132,7 @@ export component ElementoArchivo inherits Rectangle {
                         padding-left: 8px;
                         padding-right: 8px;
                         Text {
-                            text: "Abrir";
+                            text: "Carpeta";
                             color: Tema.texto_primario;
                             font-size: 11px;
                             vertical-alignment: center;

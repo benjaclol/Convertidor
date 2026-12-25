@@ -89,10 +89,10 @@ export component PanelConfiguracion inherits Rectangle {
                 checked <=> root.mantener_proporcion;
             }
 
-            if root.formato_seleccionado == "JPG" || root.formato_seleccionado == "WEBP" : VerticalLayout {
+            if root.formato_seleccionado == "JPG" : VerticalLayout {
                 spacing: 4px;
                 Text {
-                    text: "Calidad de compresión: " + root.calidad_imagen + "%";
+                    text: "Calidad JPEG: " + root.calidad_imagen + "%";
                     color: Tema.texto_secundario;
                     font-size: 12px;
                 }
@@ -102,6 +102,41 @@ export component PanelConfiguracion inherits Rectangle {
                     value: root.calidad_imagen;
                     changed(v) => { root.calidad_imagen = round(v); }
                 }
+                Text {
+                    text: "Nota: JPG no admite transparencia (se aplana sobre fondo blanco).";
+                    color: Tema.texto_tenue;
+                    font-size: 11px;
+                    wrap: word-wrap;
+                }
+            }
+
+            if root.formato_seleccionado == "PNG" : VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: "Nivel de compresión PNG: " + root.calidad_imagen + "%";
+                    color: Tema.texto_secundario;
+                    font-size: 12px;
+                }
+                Slider {
+                    minimum: 10;
+                    maximum: 100;
+                    value: root.calidad_imagen;
+                    changed(v) => { root.calidad_imagen = round(v); }
+                }
+            }
+
+            if root.formato_seleccionado == "WEBP" : Text {
+                text: "WEBP se codifica sin pérdida y conserva transparencia.";
+                color: Tema.texto_tenue;
+                font-size: 11px;
+                wrap: word-wrap;
+            }
+
+            if root.formato_seleccionado == "ICO" : Text {
+                text: "ICO admite hasta 256 × 256 px y conserva transparencia.";
+                color: Tema.texto_tenue;
+                font-size: 11px;
+                wrap: word-wrap;
             }
         }
 

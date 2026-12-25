@@ -54,6 +54,8 @@ pub struct TareaConversion {
     pub archivo: InfoArchivo,
     pub opciones: OpcionesConversion,
     pub estado: EstadoTarea,
+    /// Información adicional del archivo de origen (p. ej. dimensiones en píxeles).
+    pub detalle_origen: Option<String>,
     /// Progreso real entre `0.0` y `1.0`, o `None` si el porcentaje no es determinable.
     pub progreso: Option<f32>,
     pub mensaje_error: Option<String>,
@@ -70,6 +72,7 @@ impl TareaConversion {
             archivo,
             opciones,
             estado: EstadoTarea::Pendiente,
+            detalle_origen: None,
             progreso: Some(0.0),
             mensaje_error: None,
             ruta_salida: None,
