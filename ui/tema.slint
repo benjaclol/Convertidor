@@ -1,0 +1,56 @@
+// Tokens visuales y tema predeterminado (Modo Oscuro).
+// Preparado para incorporar otros temas (p. ej. Modo Claro) en futuras iteraciones.
+
+export global Tema {
+    in-out property <bool> modo_oscuro: true;
+
+    // Superficies
+    out property <color> fondo_principal: modo_oscuro ? #0f141b : #f8fafc;
+    out property <color> superficie: modo_oscuro ? #161d27 : #ffffff;
+    out property <color> superficie_elevada: modo_oscuro ? #1d2633 : #f1f5f9;
+    out property <color> superficie_hover: modo_oscuro ? #243040 : #e2e8f0;
+
+    // Bordes
+    out property <color> borde: modo_oscuro ? #2a3646 : #cbd5e1;
+    out property <color> borde_activo: #3b82f6;
+
+    // Tipografía
+    out property <color> texto_primario: modo_oscuro ? #f1f5f9 : #0f172a;
+    out property <color> texto_secundario: modo_oscuro ? #94a3b8 : #475569;
+    out property <color> texto_tenue: modo_oscuro ? #64748b : #94a3b8;
+
+    // Acentos y estados
+    out property <color> acento: #3b82f6;
+    out property <color> acento_hover: #2563eb;
+    out property <color> acento_suave: modo_oscuro ? #172554 : #dbeafe;
+
+    out property <color> exito: #22c55e;
+    out property <color> exito_suave: modo_oscuro ? #052e16 : #dcfce7;
+
+    out property <color> advertencia: #f59e0b;
+    out property <color> advertencia_suave: modo_oscuro ? #451a03 : #fef3c7;
+
+    out property <color> peligro: #ef4444;
+    out property <color> peligro_suave: modo_oscuro ? #450a0a : #fee2e2;
+
+    // Dimensiones consistentes
+    out property <length> radio_grande: 12px;
+    out property <length> radio_medio: 8px;
+    out property <length> radio_pequeno: 6px;
+}
+
+export struct ElementoColaUI {
+    id: int,
+    nombre: string,
+    extension: string,
+    tamano: string,
+    formato_salida: string,
+    estado_texto: string,
+    estado_codigo: int,
+    progreso: float,
+    progreso_indeterminado: bool,
+    mensaje_error: string,
+    puede_eliminar: bool,
+    ruta_salida: string,
+    resumen_salida: string,
+}

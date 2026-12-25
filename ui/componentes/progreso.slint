@@ -1,0 +1,119 @@
+import { Tema } from "../tema.slint";
+
+export component BarraProgresoCola inherits Rectangle {
+    in property <string> mensaje_estado: "Listo para convertir archivos localmente.";
+    in property <int> pendientes: 0;
+    in property <int> completados: 0;
+    in property <int> errores: 0;
+    in property <float> progreso_global: 0.0;
+    in property <bool> procesando: false;
+    in property <bool> puede_iniciar: false;
+
+    callback iniciar_conversion();
+    callback cancelar_conversion();
+
+    height: 76px;
+    background: Tema.superficie;
+    border-width: 1px;
+    border-color: Tema.borde;
+
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 20px;
+        alignment: space-between;
+
+        // Estado + barra de progreso
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 6px;
+
+            HorizontalLayout {
+                alignment: space-between;
+
+                Text {
+                    text: root.mensaje_estado;
+                    color: Tema.texto_primario;
+                    font-size: 12px;
+                    font-weight: 500;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: "Pendientes: " + root.pendientes
+                        + "  ·  Completados: " + root.completados
+                        + "  ·  Errores: " + root.errores;
+                    color: Tema.texto_secundario;
+                    font-size: 11px;
+                }
+            }
+
+            Rectangle {
+                height: 8px;
+                border-radius: 4px;
+                background: Tema.superficie_elevada;
+                clip: true;
+
+                Rectangle {
+                    height: parent.height;
+                    border-radius: 4px;
+                    background: root.errores > 0 && !root.procesando ? Tema.advertencia : Tema.acento;
+                    width: parent.width * clamp(root.progreso_global, 0.0, 1.0);
+
+                    animate width { duration: 150ms; }
+                }
+            }
+        }
+
+        // Botón principal de acción
+        VerticalLayout {
+            alignment: center;
+
+            if !root.procesando : Rectangle {
+                width: 176px;
+                height: 38px;
+                border-radius: Tema.radio_medio;
+                background: !root.puede_iniciar ? Tema.superficie_elevada
+                    : (area_iniciar.has-hover ? Tema.acento_hover : Tema.acento);
+                opacity: root.puede_iniciar ? 1.0 : 0.55;
+
+                area_iniciar := TouchArea {
+                    enabled: root.puede_iniciar;
+                    mouse-cursor: root.puede_iniciar ? pointer : default;
+                    clicked => { root.iniciar_conversion(); }
+                }
+
+                Text {
+                    text: "Iniciar conversión";
+                    color: #ffffff;
+                    font-size: 13px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            if root.procesando : Rectangle {
+                width: 176px;
+                height: 38px;
+                border-radius: Tema.radio_medio;
+                background: area_cancelar.has-hover ? #dc2626 : Tema.peligro;
+
+                area_cancelar := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.cancelar_conversion(); }
+                }
+
+                Text {
+                    text: "Cancelar conversión";
+                    color: #ffffff;
+                    font-size: 13px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

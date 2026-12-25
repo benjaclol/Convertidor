@@ -1,0 +1,216 @@
+import { ScrollView } from "std-widgets.slint";
+import { Tema, ElementoColaUI } from "../tema.slint";
+import { ElementoArchivo } from "elemento_archivo.slint";
+
+component BotonSecundario inherits Rectangle {
+    in property <string> texto;
+    in property <bool> habilitado: true;
+    callback pulsado();
+
+    height: 32px;
+    border-radius: Tema.radio_medio;
+    background: !habilitado ? Tema.superficie
+        : (area.has-hover ? Tema.superficie_hover : Tema.superficie_elevada);
+    border-width: 1px;
+    border-color: Tema.borde;
+    opacity: habilitado ? 1.0 : 0.5;
+
+    area := TouchArea {
+        enabled: root.habilitado;
+        mouse-cursor: root.habilitado ? pointer : default;
+        clicked => { root.pulsado(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        alignment: center;
+
+        Text {
+            text: root.texto;
+            color: Tema.texto_primario;
+            font-size: 12px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component ColaArchivos inherits VerticalLayout {
+    in property <[ElementoColaUI]> elementos;
+    in property <bool> arrastrando_archivo: false;
+    in property <bool> procesando: false;
+    in property <string> aviso_alerta: "";
+
+    callback seleccionar_archivos();
+    callback seleccionar_carpeta();
+    callback eliminar_elemento(int);
+    callback reintentar_fallidos();
+    callback limpiar_cola();
+    callback abrir_carpeta_salida(string);
+
+    spacing: 12px;
+
+    // Zona central para arrastrar y soltar archivos
+    Rectangle {
+        height: root.elementos.length == 0 ? 185px : 104px;
+        border-radius: Tema.radio_grande;
+        background: root.arrastrando_archivo ? Tema.acento_suave : Tema.superficie;
+        border-width: 2px;
+        border-color: root.arrastrando_archivo ? Tema.borde_activo : Tema.borde;
+
+        animate height { duration: 150ms; }
+        animate background { duration: 120ms; }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 10px;
+            padding: 16px;
+
+            Text {
+                text: root.arrastrando_archivo
+                    ? "Suelta los archivos aquí para agregarlos a la cola"
+                    : "Arrastra y suelta archivos aquí";
+                color: root.arrastrando_archivo ? Tema.acento : Tema.texto_primario;
+                font-size: 15px;
+                font-weight: 600;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: "Imágenes (PNG, JPG, WEBP, BMP, TIFF, GIF, ICO) · PDF · Audio · Video";
+                color: Tema.texto_secundario;
+                font-size: 12px;
+                horizontal-alignment: center;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                spacing: 10px;
+
+                Rectangle {
+                    height: 34px;
+                    border-radius: Tema.radio_medio;
+                    background: area_sel.has-hover ? Tema.acento_hover : Tema.acento;
+
+                    area_sel := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.seleccionar_archivos(); }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        Text {
+                            text: "Seleccionar archivos";
+                            color: #ffffff;
+                            font-size: 12px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                BotonSecundario {
+                    texto: "Seleccionar carpeta";
+                    pulsado => { root.seleccionar_carpeta(); }
+                }
+            }
+        }
+    }
+
+    // Banner de alerta para archivos no compatibles o avisos
+    if root.aviso_alerta != "" : Rectangle {
+        border-radius: Tema.radio_medio;
+        background: Tema.advertencia_suave;
+        border-width: 1px;
+        border-color: Tema.advertencia;
+
+        HorizontalLayout {
+            padding: 10px;
+            Text {
+                text: root.aviso_alerta;
+                color: Tema.advertencia;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    // Cabecera de la lista de cola
+    HorizontalLayout {
+        alignment: space-between;
+
+        Text {
+            text: "Cola de conversiones (" + root.elementos.length + ")";
+            color: Tema.texto_primario;
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            BotonSecundario {
+                texto: "Reintentar fallidos";
+                habilitado: !root.procesando && root.elementos.length > 0;
+                pulsado => { root.reintentar_fallidos(); }
+            }
+
+            BotonSecundario {
+                texto: "Limpiar cola";
+                habilitado: !root.procesando && root.elementos.length > 0;
+                pulsado => { root.limpiar_cola(); }
+            }
+        }
+    }
+
+    // Lista desplazable de elementos
+    Rectangle {
+        vertical-stretch: 1;
+        border-radius: Tema.radio_grande;
+        background: Tema.superficie;
+        border-width: 1px;
+        border-color: Tema.borde;
+
+        if root.elementos.length == 0 : VerticalLayout {
+            alignment: center;
+            spacing: 6px;
+            padding: 24px;
+
+            Text {
+                text: "Tu cola está vacía";
+                color: Tema.texto_secundario;
+                font-size: 14px;
+                font-weight: 600;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: "Agrega uno o varios archivos para comenzar. Los archivos originales nunca se modifican.";
+                color: Tema.texto_tenue;
+                font-size: 12px;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        if root.elementos.length > 0 : ScrollView {
+            width: parent.width;
+            height: parent.height;
+
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+                alignment: start;
+
+                for item in root.elementos : ElementoArchivo {
+                    elemento: item;
+                    eliminar(id) => { root.eliminar_elemento(id); }
+                    abrir_carpeta_salida(ruta) => { root.abrir_carpeta_salida(ruta); }
+                }
+            }
+        }
+    }
+}

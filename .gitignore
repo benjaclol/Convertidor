@@ -1,0 +1,41 @@
+# Compilación de Rust
+/target/
+
+# Variables y secretos
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+credentials/
+
+# Configuración local
+config.local.toml
+settings.local.json
+
+# Archivos temporales
+*.tmp
+*.temp
+temp/
+tmp/
+
+# Archivos de diagnóstico
+*.log
+
+# Binarios externos redistribuibles (se descargan o empaquetan aparte)
+resources/*.exe
+resources/*.dll
+
+# Salida del instalador Inno Setup
+installer/Output/
+
+# Archivos del sistema
+Thumbs.db
+.DS_Store
+
+# Archivos del editor
+.vscode/
+.idea/

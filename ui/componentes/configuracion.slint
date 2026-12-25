@@ -1,0 +1,309 @@
+import { ComboBox, CheckBox, LineEdit, Slider } from "std-widgets.slint";
+import { Tema } from "../tema.slint";
+
+export component PanelConfiguracion inherits Rectangle {
+    in property <int> categoria_activa: 0;
+    in property <[string]> formatos_disponibles: ["PNG", "JPG", "WEBP", "BMP", "TIFF", "GIF", "ICO", "PDF"];
+    in-out property <string> formato_seleccionado: "PNG";
+    in-out property <int> calidad_imagen: 85;
+    in-out property <string> ancho_imagen: "";
+    in-out property <string> alto_imagen: "";
+    in-out property <bool> mantener_proporcion: true;
+
+    in-out property <string> operacion_pdf: "PDF a imágenes";
+    in-out property <string> rango_paginas_pdf: "";
+    in-out property <string> rotacion_pdf: "90°";
+
+    in-out property <string> bitrate_audio: "192 kbps";
+    in-out property <string> frecuencia_audio: "44100 Hz";
+
+    in-out property <string> resolucion_video: "Original";
+    in-out property <string> fps_video: "Original";
+    in-out property <int> crf_video: 23;
+    in-out property <bool> conservar_audio: true;
+    in-out property <bool> conservar_subtitulos: true;
+
+    in property <string> carpeta_destino_texto: "Misma carpeta del archivo original";
+
+    callback cambiar_formato(string);
+    callback elegir_carpeta_destino();
+    callback abrir_carpeta_destino();
+
+    width: 310px;
+    border-radius: Tema.radio_grande;
+    background: Tema.superficie;
+    border-width: 1px;
+    border-color: Tema.borde;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 14px;
+        alignment: start;
+
+        Text {
+            text: "Configuración de salida";
+            color: Tema.texto_primario;
+            font-size: 14px;
+            font-weight: 700;
+        }
+
+        // Selector de formato
+        VerticalLayout {
+            spacing: 6px;
+            Text {
+                text: "Formato de destino";
+                color: Tema.texto_secundario;
+                font-size: 12px;
+            }
+            ComboBox {
+                model: root.formatos_disponibles;
+                current-value <=> root.formato_seleccionado;
+                selected(val) => { root.cambiar_formato(val); }
+            }
+        }
+
+        // Opciones dinámicas: Imágenes
+        if root.categoria_activa == 0 : VerticalLayout {
+            spacing: 10px;
+
+            Text {
+                text: "Dimensiones (opcional, en px)";
+                color: Tema.texto_secundario;
+                font-size: 12px;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                LineEdit {
+                    placeholder-text: "Ancho";
+                    text <=> root.ancho_imagen;
+                }
+                LineEdit {
+                    placeholder-text: "Alto";
+                    text <=> root.alto_imagen;
+                }
+            }
+
+            CheckBox {
+                text: "Mantener proporción original";
+                checked <=> root.mantener_proporcion;
+            }
+
+            if root.formato_seleccionado == "JPG" || root.formato_seleccionado == "WEBP" : VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: "Calidad de compresión: " + root.calidad_imagen + "%";
+                    color: Tema.texto_secundario;
+                    font-size: 12px;
+                }
+                Slider {
+                    minimum: 10;
+                    maximum: 100;
+                    value: root.calidad_imagen;
+                    changed(v) => { root.calidad_imagen = round(v); }
+                }
+            }
+        }
+
+        // Opciones dinámicas: PDF
+        if root.categoria_activa == 1 : VerticalLayout {
+            spacing: 10px;
+
+            Text {
+                text: "Operación PDF";
+                color: Tema.texto_secundario;
+                font-size: 12px;
+            }
+            ComboBox {
+                model: [
+                    "PDF a imágenes",
+                    "Unir archivos PDF",
+                    "Dividir PDF",
+                    "Extraer páginas",
+                    "Rotar páginas",
+                    "Extraer imágenes incrustadas"
+                ];
+                current-value <=> root.operacion_pdf;
+            }
+
+            if root.operacion_pdf == "Extraer páginas" || root.operacion_pdf == "Rotar páginas" : VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: "Páginas o intervalos (ej. 1-3, 5)";
+                    color: Tema.texto_secundario;
+                    font-size: 12px;
+                }
+                LineEdit {
+                    placeholder-text: "Todas";
+                    text <=> root.rango_paginas_pdf;
+                }
+            }
+
+            if root.operacion_pdf == "Rotar páginas" : VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: "Ángulo de rotación";
+                    color: Tema.texto_secundario;
+                    font-size: 12px;
+                }
+                ComboBox {
+                    model: ["90°", "180°", "270°"];
+                    current-value <=> root.rotacion_pdf;
+                }
+            }
+        }
+
+        // Opciones dinámicas: Audio
+        if root.categoria_activa == 2 : VerticalLayout {
+            spacing: 10px;
+
+            Text {
+                text: "Bitrate de salida";
+                color: Tema.texto_secundario;
+                font-size: 12px;
+            }
+            ComboBox {
+                model: ["128 kbps", "192 kbps", "256 kbps", "320 kbps", "Original"];
+                current-value <=> root.bitrate_audio;
+            }
+
+            Text {
+                text: "Frecuencia de muestreo";
+                color: Tema.texto_secundario;
+                font-size: 12px;
+            }
+            ComboBox {
+                model: ["44100 Hz", "48000 Hz", "Original"];
+                current-value <=> root.frecuencia_audio;
+            }
+        }
+
+        // Opciones dinámicas: Video
+        if root.categoria_activa == 3 : VerticalLayout {
+            spacing: 10px;
+
+            Text {
+                text: "Resolución";
+                color: Tema.texto_secundario;
+                font-size: 12px;
+            }
+            ComboBox {
+                model: ["Original", "1920x1080", "1280x720", "854x480"];
+                current-value <=> root.resolucion_video;
+            }
+
+            Text {
+                text: "Cuadros por segundo (FPS)";
+                color: Tema.texto_secundario;
+                font-size: 12px;
+            }
+            ComboBox {
+                model: ["Original", "60", "30", "24"];
+                current-value <=> root.fps_video;
+            }
+
+            Text {
+                text: "Factor de calidad (CRF): " + root.crf_video;
+                color: Tema.texto_secundario;
+                font-size: 12px;
+            }
+            Slider {
+                minimum: 16;
+                maximum: 35;
+                value: root.crf_video;
+                changed(v) => { root.crf_video = round(v); }
+            }
+
+            CheckBox {
+                text: "Conservar pista de audio";
+                checked <=> root.conservar_audio;
+            }
+            CheckBox {
+                text: "Conservar subtítulos (si es compatible)";
+                checked <=> root.conservar_subtitulos;
+            }
+        }
+
+        // Separador visual
+        Rectangle {
+            height: 1px;
+            background: Tema.borde;
+        }
+
+        // Carpeta de destino
+        VerticalLayout {
+            spacing: 8px;
+
+            Text {
+                text: "Carpeta de destino";
+                color: Tema.texto_secundario;
+                font-size: 12px;
+            }
+
+            Rectangle {
+                border-radius: Tema.radio_pequeno;
+                background: Tema.superficie_elevada;
+                border-width: 1px;
+                border-color: Tema.borde;
+
+                HorizontalLayout {
+                    padding: 8px;
+                    Text {
+                        text: root.carpeta_destino_texto;
+                        color: Tema.texto_primario;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                Rectangle {
+                    height: 30px;
+                    horizontal-stretch: 1;
+                    border-radius: Tema.radio_pequeno;
+                    background: area_elegir.has-hover ? Tema.superficie_hover : Tema.superficie_elevada;
+                    border-width: 1px;
+                    border-color: Tema.borde;
+
+                    area_elegir := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.elegir_carpeta_destino(); }
+                    }
+
+                    Text {
+                        text: "Cambiar carpeta";
+                        color: Tema.texto_primario;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle {
+                    height: 30px;
+                    width: 72px;
+                    border-radius: Tema.radio_pequeno;
+                    background: area_abrir.has-hover ? Tema.superficie_hover : Tema.superficie_elevada;
+                    border-width: 1px;
+                    border-color: Tema.borde;
+
+                    area_abrir := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.abrir_carpeta_destino(); }
+                    }
+
+                    Text {
+                        text: "Abrir";
+                        color: Tema.texto_primario;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}

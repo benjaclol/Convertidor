@@ -1,0 +1,19 @@
+[package]
+name = "convertidor-local"
+version = "0.1.0"
+edition = "2024"
+description = "Aplicación nativa de escritorio para Windows para convertir, comprimir y manipular imágenes, PDF, audio y video de forma 100 % local."
+license = "MIT"
+
+[dependencies]
+slint = { version = "1", features = ["unstable-winit-030"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "fs", "macros", "process", "io-util"] }
+tempfile = "3"
+rfd = "0.15"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+directories = "6"
+thiserror = "2"
+
+[build-dependencies]
+slint-build = "1"

@@ -1,0 +1,173 @@
+import { Tema, ElementoColaUI } from "../tema.slint";
+
+export component ElementoArchivo inherits Rectangle {
+    in property <ElementoColaUI> elemento;
+    callback eliminar(int);
+    callback abrir_carpeta_salida(string);
+
+    background: Tema.superficie_elevada;
+    border-radius: Tema.radio_medio;
+    border-width: 1px;
+    border-color: elemento.estado_codigo == 5
+        ? Tema.peligro
+        : (elemento.estado_codigo == 2 ? Tema.acento : Tema.borde);
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: space-between;
+
+            // Extensión + nombre + tamaño
+            HorizontalLayout {
+                spacing: 10px;
+                horizontal-stretch: 1;
+
+                Rectangle {
+                    width: 46px;
+                    height: 30px;
+                    border-radius: Tema.radio_pequeno;
+                    background: Tema.acento_suave;
+
+                    Text {
+                        text: root.elemento.extension;
+                        color: Tema.acento;
+                        font-size: 11px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+
+                    Text {
+                        text: root.elemento.nombre;
+                        color: Tema.texto_primario;
+                        font-size: 13px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: root.elemento.tamano + "  →  " + root.elemento.formato_salida;
+                        color: Tema.texto_secundario;
+                        font-size: 11px;
+                    }
+                }
+            }
+
+            // Insignia de estado y acción de eliminar
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+
+                Rectangle {
+                    height: 24px;
+                    border-radius: 12px;
+                    background: root.elemento.estado_codigo == 3 ? Tema.exito_suave
+                        : (root.elemento.estado_codigo == 5 ? Tema.peligro_suave
+                        : (root.elemento.estado_codigo == 4 ? Tema.advertencia_suave
+                        : (root.elemento.estado_codigo == 1 || root.elemento.estado_codigo == 2 ? Tema.acento_suave : Tema.superficie)));
+
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+
+                        Text {
+                            text: root.elemento.estado_texto;
+                            color: root.elemento.estado_codigo == 3 ? Tema.exito
+                                : (root.elemento.estado_codigo == 5 ? Tema.peligro
+                                : (root.elemento.estado_codigo == 4 ? Tema.advertencia
+                                : (root.elemento.estado_codigo == 1 || root.elemento.estado_codigo == 2 ? Tema.acento : Tema.texto_secundario)));
+                            font-size: 11px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                if root.elemento.estado_codigo == 3 && root.elemento.ruta_salida != "" : Rectangle {
+                    height: 24px;
+                    border-radius: Tema.radio_pequeno;
+                    background: area_abrir.has-hover ? Tema.superficie_hover : Tema.superficie;
+                    border-width: 1px;
+                    border-color: Tema.borde;
+
+                    area_abrir := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.abrir_carpeta_salida(root.elemento.ruta_salida); }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        Text {
+                            text: "Abrir";
+                            color: Tema.texto_primario;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                if root.elemento.puede_eliminar : Rectangle {
+                    width: 24px;
+                    height: 24px;
+                    border-radius: Tema.radio_pequeno;
+                    background: area_del.has-hover ? Tema.peligro_suave : transparent;
+
+                    area_del := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.eliminar(root.elemento.id); }
+                    }
+
+                    Text {
+                        text: "✕";
+                        color: area_del.has-hover ? Tema.peligro : Tema.texto_secundario;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        // Barra de progreso individual cuando está preparando o procesando
+        if root.elemento.estado_codigo == 1 || root.elemento.estado_codigo == 2 : Rectangle {
+            height: 6px;
+            border-radius: 3px;
+            background: Tema.superficie;
+            clip: true;
+
+            Rectangle {
+                height: parent.height;
+                border-radius: 3px;
+                background: Tema.acento;
+                width: root.elemento.progreso_indeterminado
+                    ? parent.width * 0.35
+                    : parent.width * clamp(root.elemento.progreso, 0.0, 1.0);
+            }
+        }
+
+        // Resumen de salida si finalizó correctamente
+        if root.elemento.estado_codigo == 3 && root.elemento.resumen_salida != "" : Text {
+            text: root.elemento.resumen_salida;
+            color: Tema.exito;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+
+        // Mensaje de error si falló
+        if root.elemento.mensaje_error != "" : Text {
+            text: root.elemento.mensaje_error;
+            color: root.elemento.estado_codigo == 4 ? Tema.advertencia : Tema.peligro;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+    }
+}

@@ -1,0 +1,134 @@
+import { Tema } from "../tema.slint";
+
+component BotonCategoria inherits Rectangle {
+    in property <string> etiqueta;
+    in property <bool> activo;
+    callback pulsado();
+
+    height: 34px;
+    border-radius: Tema.radio_medio;
+    background: activo ? Tema.acento : (area.has-hover ? Tema.superficie_hover : transparent);
+    border-width: activo ? 0px : 1px;
+    border-color: activo ? transparent : Tema.borde;
+
+    animate background { duration: 120ms; }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.pulsado(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        alignment: center;
+
+        Text {
+            text: root.etiqueta;
+            color: root.activo ? #ffffff : Tema.texto_primario;
+            font-size: 13px;
+            font-weight: root.activo ? 600 : 500;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component Encabezado inherits Rectangle {
+    in-out property <int> categoria_activa: 0;
+    callback cambiar_categoria(int);
+
+    height: 68px;
+    background: Tema.superficie;
+    border-width: 1px;
+    border-color: Tema.borde;
+
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 16px;
+        alignment: space-between;
+
+        // Logotipo y título
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+
+            Rectangle {
+                width: 38px;
+                height: 38px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 10px;
+                background: Tema.acento;
+
+                Text {
+                    text: "CL";
+                    color: #ffffff;
+                    font-size: 15px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+
+                Text {
+                    text: "Convertidor Local";
+                    color: Tema.texto_primario;
+                    font-size: 16px;
+                    font-weight: 700;
+                }
+
+                Text {
+                    text: "100 % local · Privado · Sin conexión";
+                    color: Tema.texto_secundario;
+                    font-size: 11px;
+                }
+            }
+        }
+
+        // Navegación por categorías
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: center;
+
+            BotonCategoria {
+                etiqueta: "Imágenes";
+                activo: root.categoria_activa == 0;
+                pulsado => {
+                    root.categoria_activa = 0;
+                    root.cambiar_categoria(0);
+                }
+            }
+
+            BotonCategoria {
+                etiqueta: "PDF";
+                activo: root.categoria_activa == 1;
+                pulsado => {
+                    root.categoria_activa = 1;
+                    root.cambiar_categoria(1);
+                }
+            }
+
+            BotonCategoria {
+                etiqueta: "Audio";
+                activo: root.categoria_activa == 2;
+                pulsado => {
+                    root.categoria_activa = 2;
+                    root.cambiar_categoria(2);
+                }
+            }
+
+            BotonCategoria {
+                etiqueta: "Video";
+                activo: root.categoria_activa == 3;
+                pulsado => {
+                    root.categoria_activa = 3;
+                    root.cambiar_categoria(3);
+                }
+            }
+        }
+    }
+}
