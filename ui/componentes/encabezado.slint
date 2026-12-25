@@ -1,11 +1,11 @@
 import { Tema } from "../tema.slint";
 
-component BotonCategoria inherits Rectangle {
+component BotonFiltro inherits Rectangle {
     in property <string> etiqueta;
     in property <bool> activo;
     callback pulsado();
 
-    height: 34px;
+    height: 32px;
     border-radius: Tema.radio_medio;
     background: activo ? Tema.acento : (area.has-hover ? Tema.superficie_hover : transparent);
     border-width: activo ? 0px : 1px;
@@ -19,14 +19,14 @@ component BotonCategoria inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 14px;
+        padding-left: 12px;
+        padding-right: 12px;
         alignment: center;
 
         Text {
             text: root.etiqueta;
             color: root.activo ? #ffffff : Tema.texto_primario;
-            font-size: 13px;
+            font-size: 12px;
             font-weight: root.activo ? 600 : 500;
             vertical-alignment: center;
         }
@@ -34,8 +34,9 @@ component BotonCategoria inherits Rectangle {
 }
 
 export component Encabezado inherits Rectangle {
-    in-out property <int> categoria_activa: 0;
-    callback cambiar_categoria(int);
+    // 0 = Todos, 1 = Imágenes, 2 = PDF, 3 = Audio, 4 = Video
+    in-out property <int> filtro_categoria: 0;
+    callback cambiar_filtro(int);
 
     height: 68px;
     background: Tema.superficie;
@@ -82,51 +83,67 @@ export component Encabezado inherits Rectangle {
                 }
 
                 Text {
-                    text: "100 % local · Privado · Sin conexión";
+                    text: "100 % local · Detección automática · Sin conexión";
                     color: Tema.texto_secundario;
                     font-size: 11px;
                 }
             }
         }
 
-        // Navegación por categorías
+        // Filtro explícito de la cola (sin ambigüedad de modo)
         HorizontalLayout {
-            spacing: 8px;
+            spacing: 6px;
             alignment: center;
 
-            BotonCategoria {
+            Text {
+                text: "Filtrar cola:";
+                color: Tema.texto_tenue;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
+
+            BotonFiltro {
+                etiqueta: "Todos";
+                activo: root.filtro_categoria == 0;
+                pulsado => {
+                    root.filtro_categoria = 0;
+                    root.cambiar_filtro(0);
+                }
+            }
+
+            BotonFiltro {
                 etiqueta: "Imágenes";
-                activo: root.categoria_activa == 0;
+                activo: root.filtro_categoria == 1;
                 pulsado => {
-                    root.categoria_activa = 0;
-                    root.cambiar_categoria(0);
+                    root.filtro_categoria = 1;
+                    root.cambiar_filtro(1);
                 }
             }
 
-            BotonCategoria {
+            BotonFiltro {
                 etiqueta: "PDF";
-                activo: root.categoria_activa == 1;
+                activo: root.filtro_categoria == 2;
                 pulsado => {
-                    root.categoria_activa = 1;
-                    root.cambiar_categoria(1);
+                    root.filtro_categoria = 2;
+                    root.cambiar_filtro(2);
                 }
             }
 
-            BotonCategoria {
+            BotonFiltro {
                 etiqueta: "Audio";
-                activo: root.categoria_activa == 2;
+                activo: root.filtro_categoria == 3;
                 pulsado => {
-                    root.categoria_activa = 2;
-                    root.cambiar_categoria(2);
+                    root.filtro_categoria = 3;
+                    root.cambiar_filtro(3);
                 }
             }
 
-            BotonCategoria {
+            BotonFiltro {
                 etiqueta: "Video";
-                activo: root.categoria_activa == 3;
+                activo: root.filtro_categoria == 4;
                 pulsado => {
-                    root.categoria_activa = 3;
-                    root.cambiar_categoria(3);
+                    root.filtro_categoria = 4;
+                    root.cambiar_filtro(4);
                 }
             }
         }

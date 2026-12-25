@@ -6,7 +6,9 @@ use std::path::PathBuf;
 use convertidor_local::cola::gestor::{ComandoCola, iniciar_gestor_cola};
 use convertidor_local::cola::tarea::EstadoTarea;
 use convertidor_local::config::PoliticaSobrescritura;
-use convertidor_local::modelos::archivo::{CategoriaArchivo, InfoArchivo, formatear_tamano};
+use convertidor_local::modelos::archivo::{
+    CategoriaArchivo, InfoArchivo, es_conversion_valida, formatos_destino_validos, formatear_tamano,
+};
 use convertidor_local::servicios::archivos::construir_ruta_salida;
 use convertidor_local::servicios::temporales::EspacioTemporal;
 
@@ -29,6 +31,18 @@ fn detecta_categorias_por_extension() {
         Some(CategoriaArchivo::Video)
     );
     assert_eq!(CategoriaArchivo::desde_extension("exe"), None);
+
+    // Diccionario estricto de conversiones válidas
+    assert!(es_conversion_valida("png", "WEBP"));
+    assert!(es_conversion_valida("png", "PDF"));
+    assert!(!es_conversion_valida("png", "MP3"));
+    assert!(es_conversion_valida("mp4", "MP3"));
+    assert!(es_conversion_valida("mp4", "GIF"));
+    assert!(!es_conversion_valida("mp4", "PDF"));
+    assert!(es_conversion_valida("mp3", "FLAC"));
+    assert!(!es_conversion_valida("mp3", "MP4"));
+    assert!(formatos_destino_validos("pdf").contains(&"PNG"));
+    assert!(!formatos_destino_validos("pdf").contains(&"MP3"));
 }
 
 #[test]

@@ -171,6 +171,7 @@ async fn convierte_video_cambia_resolucion_y_extrae_audio() {
             crf: 28,
             conservar_audio: true,
             conservar_subtitulos: true,
+            ..Default::default()
         },
         None,
         Arc::new(AtomicBool::new(false)),
@@ -211,4 +212,25 @@ async fn convierte_video_cambia_resolucion_y_extrae_audio() {
         .await
         .expect("el audio extraído debe ser válido");
     assert!(dur_audio >= 1.8);
+
+    // 3. Conversión de video a GIF animado con paleta optimizada
+    let salida_gif = tmp.ruta_archivo("animacion.gif");
+    let res_gif = convertir_video_async(
+        &origen,
+        &salida_gif,
+        &OpcionesVideo {
+            formato_salida: "GIF".to_string(),
+            resolucion: Some("160x120".to_string()),
+            fps: Some(10),
+            ..Default::default()
+        },
+        None,
+        Arc::new(AtomicBool::new(false)),
+        |_| {},
+    )
+    .await
+    .expect("conversión MP4 -> GIF debe completarse");
+
+    assert!(salida_gif.exists());
+    assert!(res_gif.tamano_final_bytes > 0);
 }

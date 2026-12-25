@@ -9,6 +9,7 @@ use std::sync::atomic::AtomicBool;
 
 use crate::conversiones::audio::convertir_audio_async;
 use crate::error::{ErrorApp, ResultadoApp};
+use crate::modelos::archivo::es_formato_audio;
 use crate::modelos::conversion::{OpcionesAudio, OpcionesVideo, ResultadoConversion};
 use crate::servicios::ffmpeg::{
     CapacidadesFfmpeg, ProgresoFfmpeg, ejecutar_ffmpeg_con_progreso, obtener_capacidades_ffmpeg,
@@ -29,12 +30,12 @@ where
 {
     let formato = opciones.formato_salida.trim().to_ascii_uppercase();
 
-    // Extracción directa de audio desde video cuando el destino es MP3 o WAV.
-    if formato == "MP3" || formato == "WAV" {
+    // Extracción directa de audio desde video cuando el destino es un formato de audio.
+    if es_formato_audio(&formato) {
         let op_audio = OpcionesAudio {
             formato_salida: formato,
-            bitrate_kbps: Some(192),
-            frecuencia_hz: None,
+            bitrate_kbps: opciones.bitrate_audio_kbps.or(Some(192)),
+            frecuencia_hz: opciones.frecuencia_audio_hz,
             canales: None,
         };
         return convertir_audio_async(
@@ -49,6 +50,36 @@ where
     }
 
     let ruta_ffmpeg = resolver_ruta_ffmpeg(ruta_ffmpeg_personalizada)?;
+
+    // Conversión de video a GIF animado con paleta optimizada.
+    if formato == "GIF" {
+        let fps_gif = opciones.fps.unwrap_or(12).clamp(5, 30);
+        let escala = match opciones.resolucion.as_deref().and_then(parsear_resolucion) {
+            Some((w, h)) => format!("scale={w}:{h}:flags=lanczos"),
+            None => "scale=480:-1:flags=lanczos".to_string(),
+        };
+        let filtro = format!(
+            "fps={fps_gif},{escala},split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse"
+        );
+        let args = vec![
+            OsString::from("-an"),
+            OsString::from("-vf"),
+            OsString::from(filtro),
+            OsString::from("-loop"),
+            OsString::from("0"),
+        ];
+        return ejecutar_ffmpeg_con_progreso(
+            &ruta_ffmpeg,
+            origen,
+            destino,
+            "GIF",
+            args,
+            cancelar,
+            al_progresar,
+        )
+        .await;
+    }
+
     let capacidades = obtener_capacidades_ffmpeg(&ruta_ffmpeg).await?;
 
     let (codec_video, codec_audio, soporta_crf, soporta_subtitulos) =

@@ -44,7 +44,10 @@ export struct ElementoColaUI {
     nombre: string,
     extension: string,
     tamano: string,
+    categoria_codigo: int,
     formato_salida: string,
+    formatos_compatibles: [string],
+    seleccionado: bool,
     estado_texto: string,
     estado_codigo: int,
     progreso: float,
@@ -53,4 +56,6 @@ export struct ElementoColaUI {
     puede_eliminar: bool,
     ruta_salida: string,
     resumen_salida: string,
+    cambio_tamano_texto: string,
+    cambio_tamano_reduccion: bool,
 }

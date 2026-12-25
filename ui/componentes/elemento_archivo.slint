@@ -1,75 +1,110 @@
+import { ComboBox } from "std-widgets.slint";
 import { Tema, ElementoColaUI } from "../tema.slint";
 
 export component ElementoArchivo inherits Rectangle {
     in property <ElementoColaUI> elemento;
+    callback seleccionar(int);
+    callback cambiar_formato(int, string);
     callback eliminar(int);
     callback abrir_archivo(string);
     callback abrir_carpeta_salida(string);
 
-    background: Tema.superficie_elevada;
+    background: elemento.seleccionado ? Tema.superficie_hover : Tema.superficie_elevada;
     border-radius: Tema.radio_medio;
-    border-width: 1px;
+    border-width: elemento.seleccionado ? 1.5px : 1px;
     border-color: elemento.estado_codigo == 5
         ? Tema.peligro
-        : (elemento.estado_codigo == 2 ? Tema.acento : Tema.borde);
+        : (elemento.seleccionado || elemento.estado_codigo == 2 ? Tema.acento : Tema.borde);
+
+    // Clic sobre la tarjeta selecciona la tarea para editar sus ajustes en el panel derecho
+    TouchArea {
+        clicked => { root.seleccionar(root.elemento.id); }
+    }
 
     VerticalLayout {
         padding: 12px;
         spacing: 8px;
 
         HorizontalLayout {
-            spacing: 10px;
+            spacing: 12px;
             alignment: space-between;
 
-            // Extensión + nombre + tamaño
-            HorizontalLayout {
-                spacing: 10px;
+            // Nombre y tamaño original
+            VerticalLayout {
+                spacing: 3px;
                 horizontal-stretch: 1;
+                alignment: center;
+
+                Text {
+                    text: root.elemento.nombre;
+                    color: Tema.texto_primario;
+                    font-size: 13px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: root.elemento.tamano;
+                    color: Tema.texto_secundario;
+                    font-size: 11px;
+                }
+            }
+
+            // Bloque explícito Origen → Destino ([ MP4 ] → [ MP3 ▾ ])
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: center;
 
                 Rectangle {
-                    width: 46px;
+                    min-width: 48px;
                     height: 30px;
                     border-radius: Tema.radio_pequeno;
                     background: Tema.acento_suave;
+                    border-width: 1px;
+                    border-color: Tema.borde;
 
-                    Text {
-                        text: root.elemento.extension;
-                        color: Tema.acento;
-                        font-size: 11px;
-                        font-weight: 700;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        alignment: center;
+                        Text {
+                            text: root.elemento.extension;
+                            color: Tema.acento;
+                            font-size: 11px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
                     }
                 }
 
-                VerticalLayout {
-                    spacing: 2px;
-                    horizontal-stretch: 1;
+                Text {
+                    text: "→";
+                    color: Tema.texto_secundario;
+                    font-size: 14px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
 
-                    Text {
-                        text: root.elemento.nombre;
-                        color: Tema.texto_primario;
-                        font-size: 13px;
-                        font-weight: 600;
-                        overflow: elide;
-                    }
-
-                    Text {
-                        text: root.elemento.tamano + "  →  " + root.elemento.formato_salida;
-                        color: Tema.texto_secundario;
-                        font-size: 11px;
+                ComboBox {
+                    width: 96px;
+                    height: 30px;
+                    model: root.elemento.formatos_compatibles;
+                    current-value: root.elemento.formato_salida;
+                    enabled: root.elemento.puede_eliminar;
+                    selected(nuevo_fmt) => {
+                        root.cambiar_formato(root.elemento.id, nuevo_fmt);
                     }
                 }
             }
 
-            // Insignia de estado y acción de eliminar
+            // Estado, botones de salida y papelera SVG
             HorizontalLayout {
-                spacing: 8px;
+                spacing: 6px;
                 alignment: end;
 
                 Rectangle {
-                    height: 24px;
-                    border-radius: 12px;
+                    height: 26px;
+                    border-radius: 13px;
                     background: root.elemento.estado_codigo == 3 ? Tema.exito_suave
                         : (root.elemento.estado_codigo == 5 ? Tema.peligro_suave
                         : (root.elemento.estado_codigo == 4 ? Tema.advertencia_suave
@@ -93,7 +128,7 @@ export component ElementoArchivo inherits Rectangle {
                 }
 
                 if root.elemento.estado_codigo == 3 && root.elemento.ruta_salida != "" : Rectangle {
-                    height: 24px;
+                    height: 26px;
                     border-radius: Tema.radio_pequeno;
                     background: area_ver.has-hover ? Tema.superficie_hover : Tema.superficie;
                     border-width: 1px;
@@ -117,7 +152,7 @@ export component ElementoArchivo inherits Rectangle {
                 }
 
                 if root.elemento.estado_codigo == 3 && root.elemento.ruta_salida != "" : Rectangle {
-                    height: 24px;
+                    height: 26px;
                     border-radius: Tema.radio_pequeno;
                     background: area_abrir.has-hover ? Tema.superficie_hover : Tema.superficie;
                     border-width: 1px;
@@ -140,9 +175,10 @@ export component ElementoArchivo inherits Rectangle {
                     }
                 }
 
+                // Botón eliminar con icono SVG vectorial de papelera
                 if root.elemento.puede_eliminar : Rectangle {
-                    width: 24px;
-                    height: 24px;
+                    width: 28px;
+                    height: 28px;
                     border-radius: Tema.radio_pequeno;
                     background: area_del.has-hover ? Tema.peligro_suave : transparent;
 
@@ -151,12 +187,19 @@ export component ElementoArchivo inherits Rectangle {
                         clicked => { root.eliminar(root.elemento.id); }
                     }
 
-                    Text {
-                        text: "✕";
-                        color: area_del.has-hover ? Tema.peligro : Tema.texto_secundario;
-                        font-size: 12px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+                    Path {
+                        width: 15px;
+                        height: 15px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        viewbox-x: 0;
+                        viewbox-y: 0;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        stroke: area_del.has-hover ? Tema.peligro : Tema.texto_secundario;
+                        stroke-width: 2px;
+                        fill: transparent;
+                        commands: "M 3 6 H 21 M 8 6 V 4 C 8 3 9 2 10 2 H 14 C 15 2 16 3 16 4 V 6 M 19 6 L 18 20 C 18 21 17 22 16 22 H 8 C 7 22 6 21 6 20 L 5 6 M 10 11 V 17 M 14 11 V 17";
                     }
                 }
             }
@@ -179,15 +222,44 @@ export component ElementoArchivo inherits Rectangle {
             }
         }
 
-        // Resumen de salida si finalizó correctamente
-        if root.elemento.estado_codigo == 3 && root.elemento.resumen_salida != "" : Text {
-            text: root.elemento.resumen_salida;
-            color: Tema.exito;
-            font-size: 11px;
-            wrap: word-wrap;
+        // Resumen de salida + insignia de reducción/cambio de tamaño en verde o naranja
+        if root.elemento.estado_codigo == 3 && root.elemento.resumen_salida != "" : HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+
+            Text {
+                text: root.elemento.resumen_salida;
+                color: Tema.exito;
+                font-size: 11px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            if root.elemento.cambio_tamano_texto != "" : Rectangle {
+                height: 20px;
+                border-radius: 10px;
+                background: root.elemento.cambio_tamano_reduccion
+                    ? Tema.exito_suave
+                    : Tema.advertencia_suave;
+
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+
+                    Text {
+                        text: root.elemento.cambio_tamano_texto;
+                        color: root.elemento.cambio_tamano_reduccion
+                            ? Tema.exito
+                            : Tema.advertencia;
+                        font-size: 10px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                }
+            }
         }
 
-        // Mensaje de error si falló
+        // Mensaje de error si falló o se canceló
         if root.elemento.mensaje_error != "" : Text {
             text: root.elemento.mensaje_error;
             color: root.elemento.estado_codigo == 4 ? Tema.advertencia : Tema.peligro;

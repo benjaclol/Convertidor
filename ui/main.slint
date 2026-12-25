@@ -8,15 +8,16 @@ export { ElementoColaUI }
 
 export component VentanaPrincipal inherits Window {
     title: "Convertidor Local";
-    min-width: 900px;
-    min-height: 620px;
-    preferred-width: 1080px;
-    preferred-height: 700px;
+    min-width: 960px;
+    min-height: 640px;
+    preferred-width: 1140px;
+    preferred-height: 720px;
     background: Tema.fondo_principal;
 
     // Estado reactivo vinculado a Rust
-    in-out property <int> categoria_activa: 0;
+    in-out property <int> filtro_categoria: 0;
     in-out property <[ElementoColaUI]> elementos_cola: [];
+    in-out property <int> total_en_cola: 0;
     in-out property <bool> arrastrando_archivo: false;
     in-out property <bool> procesando: false;
     in-out property <string> mensaje_estado: "Listo para convertir archivos localmente.";
@@ -26,9 +27,11 @@ export component VentanaPrincipal inherits Window {
     in-out property <int> total_errores: 0;
     in-out property <float> progreso_global: 0.0;
 
-    // Configuración activa
-    in-out property <[string]> formatos_disponibles: ["PNG", "JPG", "WEBP", "BMP", "TIFF", "GIF", "ICO", "PDF"];
-    in-out property <string> formato_seleccionado: "PNG";
+    // Panel derecho dinámico según el formato de destino seleccionado
+    in-out property <int> tipo_panel_activo: 0;
+    in-out property <string> contexto_panel: "Configuración predeterminada";
+    in-out property <string> formato_activo: "PNG";
+
     in-out property <int> calidad_imagen: 85;
     in-out property <string> ancho_imagen: "";
     in-out property <string> alto_imagen: "";
@@ -46,10 +49,11 @@ export component VentanaPrincipal inherits Window {
     in-out property <string> carpeta_destino_texto: "Misma carpeta del archivo original";
 
     // Callbacks hacia la lógica de Rust
-    callback cambiar_categoria(int);
-    callback cambiar_formato(string);
+    callback cambiar_filtro(int);
     callback seleccionar_archivos();
     callback seleccionar_carpeta();
+    callback seleccionar_elemento(int);
+    callback cambiar_formato_elemento(int, string);
     callback eliminar_elemento(int);
     callback reintentar_fallidos();
     callback limpiar_cola();
@@ -64,8 +68,8 @@ export component VentanaPrincipal inherits Window {
         spacing: 0px;
 
         Encabezado {
-            categoria_activa <=> root.categoria_activa;
-            cambiar_categoria(idx) => { root.cambiar_categoria(idx); }
+            filtro_categoria <=> root.filtro_categoria;
+            cambiar_filtro(idx) => { root.cambiar_filtro(idx); }
         }
 
         HorizontalLayout {
@@ -76,12 +80,15 @@ export component VentanaPrincipal inherits Window {
             ColaArchivos {
                 horizontal-stretch: 1;
                 elementos: root.elementos_cola;
+                total_en_cola: root.total_en_cola;
                 arrastrando_archivo: root.arrastrando_archivo;
                 procesando: root.procesando;
                 aviso_alerta: root.aviso_alerta;
 
                 seleccionar_archivos => { root.seleccionar_archivos(); }
                 seleccionar_carpeta => { root.seleccionar_carpeta(); }
+                seleccionar_elemento(id) => { root.seleccionar_elemento(id); }
+                cambiar_formato_elemento(id, fmt) => { root.cambiar_formato_elemento(id, fmt); }
                 eliminar_elemento(id) => { root.eliminar_elemento(id); }
                 reintentar_fallidos => { root.reintentar_fallidos(); }
                 limpiar_cola => { root.limpiar_cola(); }
@@ -90,9 +97,9 @@ export component VentanaPrincipal inherits Window {
             }
 
             PanelConfiguracion {
-                categoria_activa: root.categoria_activa;
-                formatos_disponibles: root.formatos_disponibles;
-                formato_seleccionado <=> root.formato_seleccionado;
+                tipo_panel_activo: root.tipo_panel_activo;
+                contexto_panel: root.contexto_panel;
+                formato_activo: root.formato_activo;
                 calidad_imagen <=> root.calidad_imagen;
                 ancho_imagen <=> root.ancho_imagen;
                 alto_imagen <=> root.alto_imagen;
@@ -109,7 +116,6 @@ export component VentanaPrincipal inherits Window {
                 conservar_subtitulos <=> root.conservar_subtitulos;
                 carpeta_destino_texto: root.carpeta_destino_texto;
 
-                cambiar_formato(fmt) => { root.cambiar_formato(fmt); }
                 elegir_carpeta_destino => { root.elegir_carpeta_destino(); }
                 abrir_carpeta_destino => { root.abrir_carpeta_destino(); }
             }

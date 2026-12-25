@@ -38,12 +38,15 @@ component BotonSecundario inherits Rectangle {
 
 export component ColaArchivos inherits VerticalLayout {
     in property <[ElementoColaUI]> elementos;
+    in property <int> total_en_cola: 0;
     in property <bool> arrastrando_archivo: false;
     in property <bool> procesando: false;
     in property <string> aviso_alerta: "";
 
     callback seleccionar_archivos();
     callback seleccionar_carpeta();
+    callback seleccionar_elemento(int);
+    callback cambiar_formato_elemento(int, string);
     callback eliminar_elemento(int);
     callback reintentar_fallidos();
     callback limpiar_cola();
@@ -54,7 +57,7 @@ export component ColaArchivos inherits VerticalLayout {
 
     // Zona central para arrastrar y soltar archivos
     Rectangle {
-        height: root.elementos.length == 0 ? 185px : 104px;
+        height: root.total_en_cola == 0 ? 180px : 98px;
         border-radius: Tema.radio_grande;
         background: root.arrastrando_archivo ? Tema.acento_suave : Tema.superficie;
         border-width: 2px;
@@ -65,13 +68,13 @@ export component ColaArchivos inherits VerticalLayout {
 
         VerticalLayout {
             alignment: center;
-            spacing: 10px;
-            padding: 16px;
+            spacing: 8px;
+            padding: 14px;
 
             Text {
                 text: root.arrastrando_archivo
                     ? "Suelta los archivos aquí para agregarlos a la cola"
-                    : "Arrastra y suelta archivos aquí";
+                    : "Arrastra y suelta cualquier archivo compatible aquí";
                 color: root.arrastrando_archivo ? Tema.acento : Tema.texto_primario;
                 font-size: 15px;
                 font-weight: 600;
@@ -79,7 +82,7 @@ export component ColaArchivos inherits VerticalLayout {
             }
 
             Text {
-                text: "Imágenes (PNG, JPG, WEBP, BMP, TIFF, GIF, ICO) · PDF · Audio · Video";
+                text: "Detección automática: Imágenes (PNG, JPG, WEBP, BMP, TIFF, GIF, ICO) · PDF · Audio · Video";
                 color: Tema.texto_secundario;
                 font-size: 12px;
                 horizontal-alignment: center;
@@ -143,7 +146,9 @@ export component ColaArchivos inherits VerticalLayout {
         alignment: space-between;
 
         Text {
-            text: "Cola de conversiones (" + root.elementos.length + ")";
+            text: root.elementos.length == root.total_en_cola
+                ? "Cola de conversiones (" + root.total_en_cola + ")"
+                : "Cola de conversiones (mostrando " + root.elementos.length + " de " + root.total_en_cola + ")";
             color: Tema.texto_primario;
             font-size: 14px;
             font-weight: 600;
@@ -155,13 +160,13 @@ export component ColaArchivos inherits VerticalLayout {
 
             BotonSecundario {
                 texto: "Reintentar fallidos";
-                habilitado: !root.procesando && root.elementos.length > 0;
+                habilitado: !root.procesando && root.total_en_cola > 0;
                 pulsado => { root.reintentar_fallidos(); }
             }
 
             BotonSecundario {
                 texto: "Limpiar cola";
-                habilitado: !root.procesando && root.elementos.length > 0;
+                habilitado: !root.procesando && root.total_en_cola > 0;
                 pulsado => { root.limpiar_cola(); }
             }
         }
@@ -181,7 +186,9 @@ export component ColaArchivos inherits VerticalLayout {
             padding: 24px;
 
             Text {
-                text: "Tu cola está vacía";
+                text: root.total_en_cola == 0
+                    ? "Tu cola está vacía"
+                    : "No hay archivos en esta categoría de filtro";
                 color: Tema.texto_secundario;
                 font-size: 14px;
                 font-weight: 600;
@@ -189,7 +196,9 @@ export component ColaArchivos inherits VerticalLayout {
             }
 
             Text {
-                text: "Agrega uno o varios archivos para comenzar. Los archivos originales nunca se modifican.";
+                text: root.total_en_cola == 0
+                    ? "Agrega uno o varios archivos y elige el formato de destino en cada fila. Los originales nunca se modifican."
+                    : "Cambia el filtro superior a «Todos» para ver el resto de archivos en cola.";
                 color: Tema.texto_tenue;
                 font-size: 12px;
                 horizontal-alignment: center;
@@ -208,6 +217,8 @@ export component ColaArchivos inherits VerticalLayout {
 
                 for item in root.elementos : ElementoArchivo {
                     elemento: item;
+                    seleccionar(id) => { root.seleccionar_elemento(id); }
+                    cambiar_formato(id, fmt) => { root.cambiar_formato_elemento(id, fmt); }
                     eliminar(id) => { root.eliminar_elemento(id); }
                     abrir_archivo(ruta) => { root.abrir_archivo(ruta); }
                     abrir_carpeta_salida(ruta) => { root.abrir_carpeta_salida(ruta); }

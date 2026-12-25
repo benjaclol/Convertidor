@@ -94,6 +94,8 @@ pub struct OpcionesVideo {
     pub crf: u8,
     pub conservar_audio: bool,
     pub conservar_subtitulos: bool,
+    pub bitrate_audio_kbps: Option<u32>,
+    pub frecuencia_audio_hz: Option<u32>,
 }
 
 impl Default for OpcionesVideo {
@@ -105,6 +107,8 @@ impl Default for OpcionesVideo {
             crf: 23,
             conservar_audio: true,
             conservar_subtitulos: true,
+            bitrate_audio_kbps: Some(192),
+            frecuencia_audio_hz: Some(44100),
         }
     }
 }

@@ -12,7 +12,7 @@ export component BarraProgresoCola inherits Rectangle {
     callback iniciar_conversion();
     callback cancelar_conversion();
 
-    height: 76px;
+    height: 78px;
     background: Tema.superficie;
     border-width: 1px;
     border-color: Tema.borde;
@@ -30,9 +30,11 @@ export component BarraProgresoCola inherits Rectangle {
             spacing: 6px;
 
             HorizontalLayout {
+                spacing: 16px;
                 alignment: space-between;
 
                 Text {
+                    horizontal-stretch: 1;
                     text: root.mensaje_estado;
                     color: Tema.texto_primario;
                     font-size: 12px;
@@ -58,10 +60,12 @@ export component BarraProgresoCola inherits Rectangle {
                 Rectangle {
                     height: parent.height;
                     border-radius: 4px;
-                    background: root.errores > 0 && !root.procesando ? Tema.advertencia : Tema.acento;
+                    background: !root.procesando && root.progreso_global >= 0.999
+                        ? (root.errores > 0 ? Tema.advertencia : Tema.exito)
+                        : Tema.acento;
                     width: parent.width * clamp(root.progreso_global, 0.0, 1.0);
 
-                    animate width { duration: 150ms; }
+                    animate width { duration: 180ms; }
                 }
             }
         }

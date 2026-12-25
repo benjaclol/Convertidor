@@ -20,7 +20,7 @@ use crate::cola::tarea::{EstadoTarea, TareaConversion};
 use crate::config::PoliticaSobrescritura;
 use crate::conversiones::{audio, imagenes, pdf, video};
 use crate::error::{ErrorApp, ResultadoApp};
-use crate::modelos::archivo::{CategoriaArchivo, InfoArchivo};
+use crate::modelos::archivo::{CategoriaArchivo, InfoArchivo, es_conversion_valida};
 use crate::modelos::conversion::{
     OpcionesAudio, OpcionesConversion, OpcionesImagen, OpcionesPdf, OpcionesVideo, OperacionPdf,
     ResultadoConversion,
@@ -56,6 +56,11 @@ pub enum ComandoCola {
     LimpiarCola,
     /// Vuelve a poner en estado `Pendiente` las tareas fallidas o canceladas.
     ReintentarFallidas,
+    /// Actualiza el formato de salida de una tarea individual validando compatibilidad estricta.
+    ActualizarFormatoTarea {
+        id: u64,
+        formato: String,
+    },
     /// Actualiza el formato de salida de las tareas pendientes compatibles.
     ActualizarFormatoPendientes {
         categoria: CategoriaArchivo,
@@ -175,7 +180,7 @@ pub fn iniciar_gestor_cola(
                             &tx_eventos,
                             &tareas,
                             false,
-                            "Procesamiento de la cola finalizado.".to_string(),
+                            "Procesamiento de la cola finalizado. ".to_string(),
                             None,
                             notificacion,
                         );
@@ -492,6 +497,37 @@ fn manejar_comando_inactivo(
             emitir(tx_eventos, tareas, procesando, msg, None, None);
         }
 
+        ComandoCola::ActualizarFormatoTarea { id, formato } => {
+            let mut aviso: Option<String> = None;
+            let mut msg = "Cola actualizada.".to_string();
+
+            if let Some(tarea) = tareas.iter_mut().find(|t| t.id == id) {
+                if !tarea.estado.puede_eliminarse() {
+                    aviso = Some("No se puede cambiar el formato mientras la tarea está en ejecución.".to_string());
+                } else if !es_conversion_valida(&tarea.archivo.extension, &formato) {
+                    aviso = Some(format!(
+                        "No es posible convertir .{} hacia {}.",
+                        tarea.archivo.extension, formato
+                    ));
+                } else {
+                    let fmt_upper = formato.trim().to_ascii_uppercase();
+                    match &mut tarea.opciones {
+                        OpcionesConversion::Imagen(op) => op.formato_salida = fmt_upper.clone(),
+                        OpcionesConversion::Pdf(op) => op.formato_salida = fmt_upper.clone(),
+                        OpcionesConversion::Audio(op) => op.formato_salida = fmt_upper.clone(),
+                        OpcionesConversion::Video(op) => op.formato_salida = fmt_upper.clone(),
+                    }
+                    if matches!(tarea.estado, EstadoTarea::Completado | EstadoTarea::Error | EstadoTarea::Cancelado) {
+                        tarea.estado = EstadoTarea::Pendiente;
+                        tarea.progreso = Some(0.0);
+                        tarea.mensaje_error = None;
+                    }
+                    msg = format!("{} → {fmt_upper}", tarea.archivo.nombre);
+                }
+            }
+            emitir(tx_eventos, tareas, procesando, msg, aviso, None);
+        }
+
         ComandoCola::ActualizarFormatoPendientes { categoria, formato } => {
             for tarea in tareas.iter_mut() {
                 if tarea.estado == EstadoTarea::Pendiente && tarea.archivo.categoria == categoria {
@@ -528,7 +564,10 @@ fn manejar_comando_inactivo(
                     if tarea.estado == EstadoTarea::Pendiente
                         && tarea.archivo.categoria == CategoriaArchivo::Imagen
                     {
-                        tarea.opciones = OpcionesConversion::Imagen(op_img.clone());
+                        let formato_actual = tarea.opciones.formato_salida().to_string();
+                        let mut fusion = op_img.clone();
+                        fusion.formato_salida = formato_actual;
+                        tarea.opciones = OpcionesConversion::Imagen(fusion);
                     }
                 }
             }
@@ -537,7 +576,10 @@ fn manejar_comando_inactivo(
                     if tarea.estado == EstadoTarea::Pendiente
                         && tarea.archivo.categoria == CategoriaArchivo::Pdf
                     {
-                        tarea.opciones = OpcionesConversion::Pdf(op_pdf.clone());
+                        let formato_actual = tarea.opciones.formato_salida().to_string();
+                        let mut fusion = op_pdf.clone();
+                        fusion.formato_salida = formato_actual;
+                        tarea.opciones = OpcionesConversion::Pdf(fusion);
                     }
                 }
             }
@@ -546,7 +588,10 @@ fn manejar_comando_inactivo(
                     if tarea.estado == EstadoTarea::Pendiente
                         && tarea.archivo.categoria == CategoriaArchivo::Audio
                     {
-                        tarea.opciones = OpcionesConversion::Audio(op_audio.clone());
+                        let formato_actual = tarea.opciones.formato_salida().to_string();
+                        let mut fusion = op_audio.clone();
+                        fusion.formato_salida = formato_actual;
+                        tarea.opciones = OpcionesConversion::Audio(fusion);
                     }
                 }
             }
@@ -555,7 +600,10 @@ fn manejar_comando_inactivo(
                     if tarea.estado == EstadoTarea::Pendiente
                         && tarea.archivo.categoria == CategoriaArchivo::Video
                     {
-                        tarea.opciones = OpcionesConversion::Video(op_video.clone());
+                        let formato_actual = tarea.opciones.formato_salida().to_string();
+                        let mut fusion = op_video.clone();
+                        fusion.formato_salida = formato_actual;
+                        tarea.opciones = OpcionesConversion::Video(fusion);
                     }
                 }
             }

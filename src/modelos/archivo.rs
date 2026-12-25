@@ -56,13 +56,16 @@ impl CategoriaArchivo {
         }
     }
 
-    /// Lista de formatos de salida disponibles por categoría.
+    /// Lista de formatos de salida estrictamente compatibles para esta categoría.
     pub fn formatos_salida(self) -> &'static [&'static str] {
         match self {
             Self::Imagen => &["PNG", "JPG", "WEBP", "BMP", "TIFF", "GIF", "ICO", "PDF"],
-            Self::Pdf => &["PDF", "PNG", "JPG"],
+            Self::Pdf => &["PNG", "JPG", "PDF"],
             Self::Audio => &["MP3", "WAV", "FLAC", "AAC", "OGG", "M4A", "WMA"],
-            Self::Video => &["MP4", "MKV", "AVI", "MOV", "WEBM", "WMV", "MPEG", "MP3", "WAV"],
+            Self::Video => &[
+                "MP4", "MKV", "AVI", "MOV", "WEBM", "WMV", "MPEG", "GIF", "MP3", "WAV", "AAC",
+                "FLAC", "OGG", "M4A",
+            ],
         }
     }
 
@@ -152,6 +155,47 @@ impl InfoArchivo {
     pub fn tamano_legible(&self) -> String {
         formatear_tamano(self.tamano_bytes)
     }
+
+    /// Devuelve la lista estricta de formatos de salida válidos para este archivo.
+    pub fn formatos_destino_compatibles(&self) -> &'static [&'static str] {
+        formatos_destino_validos(&self.extension)
+    }
+}
+
+/// Diccionario estricto de conversiones válidas según la extensión de origen.
+///
+/// - Imágenes → solo imágenes compatibles o PDF.
+/// - PDF → solo PNG, JPG o manipulación PDF.
+/// - Audio → solo formatos de audio.
+/// - Video → formatos de video, extracción de audio o GIF animado.
+pub fn formatos_destino_validos(extension_origen: &str) -> &'static [&'static str] {
+    match CategoriaArchivo::desde_extension(extension_origen) {
+        Some(cat) => cat.formatos_salida(),
+        None => &[],
+    }
+}
+
+/// Comprueba si la conversión `extension_origen → formato_destino` es válida.
+pub fn es_conversion_valida(extension_origen: &str, formato_destino: &str) -> bool {
+    formatos_destino_validos(extension_origen)
+        .iter()
+        .any(|f| f.eq_ignore_ascii_case(formato_destino.trim()))
+}
+
+/// Indica si un formato de salida corresponde a audio.
+pub fn es_formato_audio(formato: &str) -> bool {
+    matches!(
+        formato.trim().to_ascii_uppercase().as_str(),
+        "MP3" | "WAV" | "FLAC" | "AAC" | "OGG" | "M4A" | "WMA"
+    )
+}
+
+/// Indica si un formato de salida corresponde a video.
+pub fn es_formato_video(formato: &str) -> bool {
+    matches!(
+        formato.trim().to_ascii_uppercase().as_str(),
+        "MP4" | "MKV" | "AVI" | "MOV" | "WEBM" | "WMV" | "MPEG" | "MPG"
+    )
 }
 
 /// Formatea un tamaño en bytes a una cadena legible en español.
